@@ -651,6 +651,7 @@
   let clockOffsetMs = 0;
   let show = null; // { id, url, startAt (ms, server clock) }
   const failedShows = new Set(); // a show whose video failed stays on the radio, no retry loop
+  let nextShow = null; // announced while a video is still playing (back-to-back shows): waits its turn
   // Phones pause a backgrounded video themselves, so they fall back to the radio when hidden.
   // Desktop tabs keep playing in the background, so a quick tab switch doesn't interrupt the show.
   const isMobile = window.matchMedia('(pointer: coarse)').matches;
@@ -717,7 +718,7 @@
     ['waiting', 'stalled', 'seeking', 'seeked', 'playing', 'pause', 'ended'].forEach(ev => videoEl.addEventListener(ev, () => vlog('video_' + ev)));
     if (audio) ['waiting', 'stalled', 'playing', 'pause'].forEach(ev => audio.addEventListener(ev, () => vlog('radio_' + ev)));
   }
-  if (debugMode) window.__dlxrVideo = { videoEl, tap: () => tapNode, get show() { return show; }, get active() { return videoActive; }, streamDelay, serverNow: () => Date.now() + clockOffsetMs };
+  if (debugMode) window.__dlxrVideo = { videoEl, tap: () => tapNode, get show() { return show; }, get active() { return videoActive; }, get next() { return nextShow; }, sync: syncShowVideo, streamDelay, serverNow: () => Date.now() + clockOffsetMs };
 
   function stopShowVideo() {
     if (!videoActive) return;
@@ -737,7 +738,7 @@
     if (!videoActive) show.startAt = (show.playedAt + streamDelay()) * 1000; // fixed once playing
     const pos = (Date.now() + clockOffsetMs - show.startAt) / 1000;
     const dur = videoEl.duration || Infinity;
-    if (pos >= dur) { show = null; return stopShowVideo(); }
+    if (pos >= dur) return endShow();
     if (pos < 0 || !hasStarted || (document.hidden && isMobile)) return stopShowVideo();
     if (!videoActive) {
       videoActive = true;
@@ -763,20 +764,30 @@
   videoEl.addEventListener('play', updateSoundUI);
   videoEl.addEventListener('pause', updateSoundUI);
   setInterval(() => { if (show) vlog('tick', { pos: +((Date.now() + clockOffsetMs - show.startAt) / 1000).toFixed(2), est: +streamDelay().toFixed(2) }); }, 1000);
-  videoEl.addEventListener('ended', () => { if (!videoActive) return; show = null; stopShowVideo(); });
+  videoEl.addEventListener('ended', () => { if (videoActive) endShow(); });
   videoEl.addEventListener('error', () => { if (!show) return; vlog('video_error'); console.warn('Show video failed to load'); failShow(); });
+
+  // The current video is done (or failed): hand over to the next announced show, if any
+  function endShow() {
+    show = nextShow;
+    nextShow = null;
+    stopShowVideo();
+    if (show && videoEl.getAttribute('src') !== show.url) { videoEl.src = show.url; videoEl.load(); }
+  }
 
   function failShow() {
     if (show) failedShows.add(show.id);
-    show = null;
-    stopShowVideo();
+    endShow();
   }
 
   function syncShowVideo(np) {
     if (!np?.video) return; // the video's own end stops it: the stream lags the API
     const id = String(np.sh_id || np.played_at);
-    if ((show && show.id === id) || failedShows.has(id)) return;
-    show = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
+    if ((show && show.id === id) || (nextShow && nextShow.id === id) || failedShows.has(id)) return;
+    const s = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
+    // The push arrives before listeners hear the current show end, so never cut a playing video for it
+    if (videoActive) { nextShow = s; vlog('show_queued', { playedAt: s.playedAt, id }); return; }
+    show = s;
     vlog('show_seen', { playedAt: show.playedAt, est: +streamDelay().toFixed(2), id });
     if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
     vlog('show_src', { pa: np.played_at });
