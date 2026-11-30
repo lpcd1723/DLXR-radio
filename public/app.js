@@ -795,12 +795,12 @@
   }
 
   // ─── SHOWS WINDOW: lineup from AzuraCast's schedule ───
-  // Scheduled playlists (shows) and DJ slots come from /api/schedule. When nothing
-  // is scheduled (or the night is over) it falls back to the radio: live DJ or
-  // AUTODJ 24/7 now, the next track next.
+  // Scheduled playlists (shows) and DJ slots come from /api/schedule.
+  // NOW says what is actually on air (from now-playing): a live DJ, a show (a track
+  // from a scheduled playlist), or AUTODJ. NEXT is only ever the next scheduled show.
   let schedule = [];
-  let showsLive = '';
-  let showsNextTrack = '';
+  const showTitles = new Set(); // every scheduled playlist seen, so an overrunning show still counts
+  let nowLabel = 'AUTODJ';
   const showsNextEl = document.getElementById('shows-next');
   const showsLaterRow = document.getElementById('shows-later-row');
   const showsLaterEl = document.getElementById('shows-later');
@@ -815,18 +815,16 @@
     return day({}) === today ? time : `${day({ weekday: 'short', day: 'numeric', month: 'short' })} ${time}`;
   }
 
-  function renderShows(liveName, nextTrack) {
-    if (liveName !== undefined) { showsLive = liveName; showsNextTrack = nextTrack; }
+  function renderShows(label) {
+    if (label) nowLabel = label;
     const now = (Date.now() + clockOffsetMs) / 1000;
-    const items = schedule.filter(i => i.end > now).sort((a, b) => a.start - b.start);
-    const current = items.find(i => i.start <= now);
-    const upcoming = items.filter(i => i.start > now);
+    const upcoming = schedule.filter(i => i.start > now).sort((a, b) => a.start - b.start);
 
-    if (showsNow) showsNow.textContent = showsLive || (current ? current.title.toUpperCase() : 'AUTODJ 24/7');
+    if (showsNow) showsNow.textContent = nowLabel;
     if (showsNextEl) {
       showsNextEl.textContent = upcoming[0]
         ? `${slotTime(upcoming[0].start)}  ${upcoming[0].title}`
-        : (showsNextTrack || 'MUSIC 24/7');
+        : 'nothing scheduled';
     }
     if (showsLaterEl) {
       showsLaterEl.replaceChildren(...upcoming.slice(1, 9).map(i => {
@@ -836,14 +834,17 @@
       }));
     }
     if (showsLaterRow) showsLaterRow.classList.toggle('hidden', upcoming.length < 2);
-    if (showsFact) showsFact.textContent = items.length ? `${items.length} scheduled` : 'no shows scheduled';
+    if (showsFact) showsFact.textContent = upcoming.length ? `${upcoming.length} upcoming` : 'schedule';
   }
 
   async function loadSchedule() {
     try {
       const res = await fetch('/api/schedule', { cache: 'no-store' });
       const data = await res.json();
-      if (Array.isArray(data)) schedule = data;
+      if (Array.isArray(data)) {
+        schedule = data;
+        data.forEach(i => { if (i.type === 'playlist') showTitles.add(i.title); });
+      }
     } catch (err) {
       console.warn('Schedule fetch error:', err); // keep the last lineup
     }
@@ -869,14 +870,16 @@
       const live = data?.live;
       const np = data?.now_playing;
 
-      const showName = live?.is_live ? (live.streamer_name || 'LIVE BROADCAST').toUpperCase() : 'AUTODJ';
+      const onShow = !live?.is_live && !!np?.playlist && showTitles.has(np.playlist);
+      const showName = live?.is_live ? (live.streamer_name || 'LIVE BROADCAST').toUpperCase()
+        : onShow ? np.playlist.toUpperCase() : 'AUTODJ';
       if (playerStationTitle) playerStationTitle.textContent = showName;
+      renderShows(live?.is_live ? `${showName} (LIVE)` : showName);
 
       const byLine = s => (s && (s.title || s.text)) ? (s.artist ? `${s.title || s.text} by ${s.artist}` : (s.title || s.text)) : '';
       const nextText = byLine(data?.playing_next?.song);
       if (playerNextVal) playerNextVal.textContent = nextText;
       if (playerNextK) playerNextK.classList.toggle('hidden', !nextText);
-      renderShows(live?.is_live ? showName : '', nextText);
       const beforeText = byLine(data?.song_history?.[0]?.song);
       if (trackBeforeVal) trackBeforeVal.textContent = beforeText ? `before: ${beforeText}` : '';
 
