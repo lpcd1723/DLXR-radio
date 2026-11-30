@@ -650,6 +650,10 @@
   const venueMode = videoQs.has('venue'); // chapel laptop: video fullscreen over everything
   let clockOffsetMs = 0;
   let show = null; // { id, url, startAt (ms, server clock) }
+  const failedShows = new Set(); // a show whose video failed stays on the radio, no retry loop
+  // Phones pause a backgrounded video themselves, so they fall back to the radio when hidden.
+  // Desktop tabs keep playing in the background, so a quick tab switch doesn't interrupt the show.
+  const isMobile = window.matchMedia('(pointer: coarse)').matches;
   const videoEl = document.createElement('video');
   videoEl.playsInline = true;
   videoEl.preload = 'auto';
@@ -723,7 +727,7 @@
     videoEl.classList.remove('on');
     document.body.classList.remove('video-on');
     // A fresh connection starts one normal stream delay behind live, i.e. right where the video ends
-    if (hasStarted && isPlaying) { initAudioEngine(); connectFresh(); }
+    if (hasStarted && isPlaying && audio.paused) { initAudioEngine(); connectFresh(); }
     applySoundOutput();
     updateSoundUI();
   }
@@ -734,33 +738,44 @@
     const pos = (Date.now() + clockOffsetMs - show.startAt) / 1000;
     const dur = videoEl.duration || Infinity;
     if (pos >= dur) { show = null; return stopShowVideo(); }
-    if (pos < 0 || !hasStarted || document.hidden) return stopShowVideo();
+    if (pos < 0 || !hasStarted || (document.hidden && isMobile)) return stopShowVideo();
     if (!videoActive) {
       videoActive = true;
-      audio.pause(); // the show replaces the radio; it reconnects fresh at the end
-      applySoundOutput();
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
       if (!venueMode) openFloatingWindow('video');
       vlog('video_on', { pos: +pos.toFixed(2), delay: +((show.startAt / 1000) - show.playedAt).toFixed(2), playedAt: show.playedAt });
       videoEl.currentTime = pos;
-      videoEl.play().catch(err => { vlog('video_blocked', { err: String(err).slice(0, 120) }); console.warn('Show video blocked:', err); show = null; stopShowVideo(); });
+      videoEl.play().then(() => {
+        // only now does the show replace the radio: a video that fails never touches the radio
+        if (!videoActive) return;
+        audio.pause(); // reconnects fresh at the end
+        applySoundOutput();
+        updateSoundUI();
+      }).catch(err => { vlog('video_blocked', { err: String(err).slice(0, 120) }); console.warn('Show video blocked:', err); failShow(); });
     } else if (!videoEl.seeking && Math.abs(videoEl.currentTime - pos) > 0.75) {
       vlog('video_resync', { pos: +pos.toFixed(2), drift: +(videoEl.currentTime - pos).toFixed(2) });
       videoEl.currentTime = pos; // drifted (buffering, throttled tab): jump back onto the schedule
     }
   }
   setInterval(tickShowVideo, 250);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && isMobile) stopShowVideo(); });
   videoEl.addEventListener('play', updateSoundUI);
   videoEl.addEventListener('pause', updateSoundUI);
   setInterval(() => { if (show) vlog('tick', { pos: +((Date.now() + clockOffsetMs - show.startAt) / 1000).toFixed(2), est: +streamDelay().toFixed(2) }); }, 1000);
   videoEl.addEventListener('ended', () => { if (!videoActive) return; show = null; stopShowVideo(); });
-  videoEl.addEventListener('error', () => { if (!show) return; vlog('video_error'); console.warn('Show video failed to load'); show = null; stopShowVideo(); });
+  videoEl.addEventListener('error', () => { if (!show) return; vlog('video_error'); console.warn('Show video failed to load'); failShow(); });
+
+  function failShow() {
+    if (show) failedShows.add(show.id);
+    show = null;
+    stopShowVideo();
+  }
 
   function syncShowVideo(np) {
     if (!np?.video) return; // the video's own end stops it: the stream lags the API
     const id = String(np.sh_id || np.played_at);
-    if (show && show.id === id) return;
+    if ((show && show.id === id) || failedShows.has(id)) return;
     show = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
     vlog('show_seen', { playedAt: show.playedAt, est: +streamDelay().toFixed(2), id });
     if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
@@ -1494,6 +1509,8 @@
             data.history.forEach(appendChatMessage);
             scrollChatToBottom();
           }
+        } else if (data.type === 'np') {
+          syncShowVideo(data.now_playing); // pushed the moment AzuraCast changes track
         } else if (data.type === 'presence') {
           if (chatOnlineCount && data.online !== undefined) {
             chatOnlineCount.textContent = `${data.online} online`;

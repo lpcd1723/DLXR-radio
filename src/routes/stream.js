@@ -74,6 +74,44 @@ function registerStreamRoutes(app, options) {
     }
   }
 
+  // AzuraCast pushes now-playing the moment a track changes (SSE). Its polled API lags up to ~15s,
+  // too late to start a show video on time, so every visitor gets the change over the chat socket.
+  let lastPushedShId = null;
+  function onPushedNowPlaying(np) {
+    const cur = np && np.now_playing;
+    if (!cur || cur.sh_id === lastPushedShId) return;
+    lastPushedShId = cur.sh_id;
+    cachedNowPlaying = null; // the next /api/nowplaying poll fetches fresh
+    const msg = JSON.stringify({ type: 'np', now_playing: { sh_id: cur.sh_id, played_at: cur.played_at, video: videoFor(cur.song) } });
+    if (wss) for (const client of wss.clients) if (client.readyState === 1) client.send(msg);
+  }
+  function connectNowPlayingFeed() {
+    const subs = encodeURIComponent(JSON.stringify({ subs: { [`station:${STATION_SHORTCODE}`]: { recover: true } } }));
+    const retry = () => setTimeout(connectNowPlayingFeed, 5000);
+    const req = https.get(`https://${AZURACAST_HOST}/api/live/nowplaying/sse?cf_connect=${subs}`, { agent: httpsAgent }, (sse) => {
+      if (sse.statusCode !== 200) { sse.resume(); return retry(); }
+      sse.setEncoding('utf8');
+      let buf = '';
+      sse.on('data', (chunk) => {
+        buf += chunk;
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i); buf = buf.slice(i + 1);
+          if (!line.startsWith('data:')) continue;
+          try {
+            const d = JSON.parse(line.slice(5));
+            const pubs = d.connect?.subs?.[`station:${STATION_SHORTCODE}`]?.publications || (d.pub ? [d.pub] : []);
+            for (const pub of pubs) onPushedNowPlaying(pub?.data?.np);
+          } catch (e) { /* keepalives and partial lines */ }
+        }
+      });
+      sse.on('end', retry);
+      sse.on('error', () => {});
+    });
+    req.on('error', retry);
+  }
+  connectNowPlayingFeed();
+
   app.get('/api/nowplaying', (req, res) => {
     const now = Date.now();
     // Browsers line their clocks up with this to start show videos on time (same box as AzuraCast)
