@@ -663,6 +663,15 @@
   if (venueMode) document.body.appendChild(videoEl);
   else if (videoScreen) videoScreen.appendChild(videoEl);
 
+  // The VIDEO window takes the playing show's own shape (16:9 when idle) and stays inside the screen
+  function fitVideoScreen() {
+    if (!videoScreen || venueMode) return;
+    const w = videoEl.videoWidth, h = videoEl.videoHeight;
+    videoScreen.style.aspectRatio = videoActive && w && h ? `${w} / ${h}` : '';
+    winVideo.fitRatio?.();
+  }
+  videoEl.addEventListener('loadedmetadata', fitVideoScreen);
+
   function syncVideoSound() { videoEl.muted = !soundOn; }
 
   // iOS only lets a media element play with sound once a tap has played it. Play a silent clip in the
@@ -727,6 +736,7 @@
     videoEl.pause();
     videoEl.classList.remove('on');
     document.body.classList.remove('video-on');
+    fitVideoScreen();
     // A fresh connection starts one normal stream delay behind live, i.e. right where the video ends
     if (hasStarted && isPlaying && audio.paused) { initAudioEngine(); connectFresh(); }
     applySoundOutput();
@@ -745,6 +755,7 @@
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
       if (!venueMode) openFloatingWindow('video');
+      fitVideoScreen();
       vlog('video_on', { pos: +pos.toFixed(2), delay: +((show.startAt / 1000) - show.playedAt).toFixed(2), playedAt: show.playedAt });
       videoEl.currentTime = pos;
       videoEl.play().then(() => {
@@ -1021,6 +1032,7 @@
     if (!win) return;
     const navBtn = document.getElementById(`nav-${name}`);
     win.classList.remove('hidden');
+    win.fitRatio?.();
     bringToFront(win);
     if (navBtn) navBtn.classList.add('is-active');
     if (name === 'bug' && btnToggleBug) btnToggleBug.classList.add('is-active');
@@ -1127,7 +1139,7 @@
     });
   }
 
-  function setupFloatingWindow(winEl, storageKey, minW = 320, minH = 340) {
+  function setupFloatingWindow(winEl, storageKey, minW = 320, minH = 340, ratioBox = null) {
     if (!winEl) return;
     const bar = winEl.querySelector('.float-bar');
     if (!bar) return;
@@ -1142,13 +1154,46 @@
       winEl.appendChild(resizer);
     }
 
+    // Ratio windows (VIDEO): only the width is set and the height follows the box's shape,
+    // so there is never an empty band under the video. Capped so the window stays on screen.
+    const box = ratioBox && winEl.querySelector(ratioBox);
+    function ratioLimits() {
+      const aspect = box.offsetWidth / box.offsetHeight || 16 / 9;
+      const extraW = winEl.offsetWidth - box.offsetWidth;
+      const extraH = winEl.offsetHeight - box.offsetHeight;
+      const maxW = Math.min(window.innerWidth - winEl.offsetLeft - 10,
+        (window.innerHeight - winEl.offsetTop - 10 - extraH) * aspect + extraW);
+      return { aspect, maxW };
+    }
+    let wantW = 0; // the width the listener chose; a tall video may shrink the window, never this
+    winEl.fitRatio = () => {
+      if (!box || window.innerWidth <= 640 || !box.offsetHeight) return;
+      if (!wantW) wantW = winEl.offsetWidth;
+      const { maxW } = ratioLimits();
+      winEl.style.width = `${Math.max(minW, Math.min(wantW, maxW))}px`;
+    };
+    if (box) window.addEventListener('resize', winEl.fitRatio);
+
+    function resizeBy(dx, dy) {
+      if (box) {
+        const { aspect, maxW } = ratioLimits();
+        wantW = Math.max(minW, Math.min(maxW, initialWidth + (dx + dy * aspect) / 2));
+        winEl.style.width = `${wantW}px`;
+        return;
+      }
+      const maxW = Math.min(800, window.innerWidth - winEl.offsetLeft - 10);
+      const maxH = Math.min(800, window.innerHeight - winEl.offsetTop - 10);
+      winEl.style.width = `${Math.max(minW, Math.min(maxW, initialWidth + dx))}px`;
+      winEl.style.height = `${Math.max(minH, Math.min(maxH, initialHeight + dy))}px`;
+    }
+
     // Restore saved size if available
     if (storageKey && window.innerWidth > 640) {
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
-        if (saved && saved.w && saved.h) {
+        if (saved && saved.w && (box || saved.h)) {
           winEl.style.width = `${Math.max(minW, Math.min(saved.w, window.innerWidth - 30))}px`;
-          winEl.style.height = `${Math.max(minH, Math.min(saved.h, window.innerHeight - 60))}px`;
+          if (!box) winEl.style.height = `${Math.max(minH, Math.min(saved.h, window.innerHeight - 60))}px`;
         }
       } catch (e) {}
     }
@@ -1212,31 +1257,13 @@
         winEl.style.left = `${Math.max(10, Math.min(maxLeft, initialLeft + dx))}px`;
         winEl.style.top = `${Math.max(10, Math.min(maxTop, initialTop + dy))}px`;
       } else if (isResizing) {
-        const dx = e.clientX - startX;
-        const dy = e.clientY - startY;
-        const maxW = Math.min(800, window.innerWidth - winEl.offsetLeft - 10);
-        const maxH = Math.min(800, window.innerHeight - winEl.offsetTop - 10);
-
-        const newW = Math.max(minW, Math.min(maxW, initialWidth + dx));
-        const newH = Math.max(minH, Math.min(maxH, initialHeight + dy));
-
-        winEl.style.width = `${newW}px`;
-        winEl.style.height = `${newH}px`;
+        resizeBy(e.clientX - startX, e.clientY - startY);
       }
     });
 
     window.addEventListener('touchmove', (e) => {
       if (isResizing && e.touches.length === 1) {
-        const dx = e.touches[0].clientX - startX;
-        const dy = e.touches[0].clientY - startY;
-        const maxW = Math.min(800, window.innerWidth - winEl.offsetLeft - 10);
-        const maxH = Math.min(800, window.innerHeight - winEl.offsetTop - 10);
-
-        const newW = Math.max(minW, Math.min(maxW, initialWidth + dx));
-        const newH = Math.max(minH, Math.min(maxH, initialHeight + dy));
-
-        winEl.style.width = `${newW}px`;
-        winEl.style.height = `${newH}px`;
+        resizeBy(e.touches[0].clientX - startX, e.touches[0].clientY - startY);
       }
     }, { passive: true });
 
@@ -1269,7 +1296,7 @@
     });
   }
 
-  setupFloatingWindow(winVideo, 'dlxr_video_win_size', 360, 260);
+  setupFloatingWindow(winVideo, 'dlxr_video_win_size', 320, 0, '.video-screen');
   setupFloatingWindow(winChat, 'dlxr_chat_win_size', 360, 230);
   setupFloatingWindow(winBug, 'dlxr_bug_win_size', 360, 300);
 
