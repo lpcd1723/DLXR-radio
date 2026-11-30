@@ -800,7 +800,7 @@
   // from a scheduled playlist), or AUTODJ. NEXT is only ever the next scheduled show.
   let schedule = [];
   const showTitles = new Set(); // every scheduled playlist seen, so an overrunning show still counts
-  let nowLabel = 'AUTODJ · MUSIC 24/7';
+  let nowLabel = 'AUTODJ';
   const showsNextEl = document.getElementById('shows-next');
   const showsLaterRow = document.getElementById('shows-later-row');
   const showsLaterEl = document.getElementById('shows-later');
@@ -874,7 +874,7 @@
       const showName = live?.is_live ? (live.streamer_name || 'LIVE BROADCAST').toUpperCase()
         : onShow ? np.playlist.toUpperCase() : 'AUTODJ';
       if (playerStationTitle) playerStationTitle.textContent = showName;
-      renderShows(live?.is_live ? `LIVE · ${showName}` : onShow ? `SHOW · ${showName}` : 'AUTODJ · MUSIC 24/7');
+      renderShows(live?.is_live ? `${showName} (LIVE)` : showName);
 
       const byLine = s => (s && (s.title || s.text)) ? (s.artist ? `${s.title || s.text} by ${s.artist}` : (s.title || s.text)) : '';
       const nextText = byLine(data?.playing_next?.song);
