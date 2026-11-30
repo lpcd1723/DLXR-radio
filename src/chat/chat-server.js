@@ -46,25 +46,9 @@ function createChatServer(options) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 4096 });
   const MAX_HISTORY = 100;
   const chatHistory = [];
-  const ipRateLimits = new Map();
   const mutedSessions = new Map();
   const sessionRequestCooldowns = new Map();
   const REQUEST_COOLDOWN_MS = 60 * 1000; // 60s per individual session
-
-  function isRateLimited(ip, isDJ) {
-    if (isDJ) return false;
-    const now = Date.now();
-    const windowMs = 5000;
-    const maxMessages = 5;
-    const timestamps = ipRateLimits.get(ip) || [];
-    const valid = timestamps.filter(t => now - t < windowMs);
-    if (valid.length >= maxMessages) {
-      return true;
-    }
-    valid.push(now);
-    ipRateLimits.set(ip, valid);
-    return false;
-  }
 
   function isMuted(sessionId, handle) {
     const now = Date.now();
@@ -104,13 +88,14 @@ function createChatServer(options) {
     return list;
   }
 
+  // Visitors only show "N online", so they get the count, and only when it changes.
+  // Names stay server-side (the admin page reads getOnlineRoster() directly).
+  let lastSentOnline = -1;
   function broadcastPresence() {
-    const roster = getOnlineRoster();
-    broadcast({
-      type: 'presence',
-      online: wss.clients.size,
-      roster: roster
-    });
+    const online = wss.clients.size;
+    if (online === lastSentOnline) return;
+    lastSentOnline = online;
+    broadcast({ type: 'presence', online });
   }
 
   function getVirtualIp(sessionId, clientIp) {
@@ -352,11 +337,10 @@ function createChatServer(options) {
       type: 'init',
       userColor: userColor,
       online: wss.clients.size,
-      roster: getOnlineRoster(),
       history: chatHistory
     }));
 
-    // Notify everyone of updated online listener count & roster in chat
+    // Notify everyone of the updated online count
     broadcastPresence();
 
     ws.on('message', async (rawData) => {
@@ -443,14 +427,6 @@ function createChatServer(options) {
             ws.send(JSON.stringify({
               type: 'error',
               message: 'You are currently muted from chat by an admin.'
-            }));
-            return;
-          }
-
-          if (isRateLimited(ip, ws.isDJ)) {
-            ws.send(JSON.stringify({
-              type: 'error',
-              message: 'Cooldown: please wait a few seconds before sending again.'
             }));
             return;
           }
