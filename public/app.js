@@ -427,6 +427,7 @@
       gainNode.gain.linearRampToValueAtTime(1, t + 0.75);
     }
     radioConnectT = performance.now(); // first connect (preload=none: the request starts here)
+    unlockShowVideo();
     audio.play().catch(e => {
       // autoplay refused even after the tap: leave SOUND OFF showing, the next tap on it rejoins live
       if (e.name === 'NotAllowedError') { updateSoundUI(); return; }
@@ -447,7 +448,7 @@
   }
 
   function updateSoundUI() {
-    const on = soundOn && hasStarted && audio && !audio.paused;
+    const on = soundOn && hasStarted && (videoActive ? !videoEl.paused : (audio && !audio.paused));
     if (playText) playText.textContent = on ? 'SOUND ON' : 'SOUND OFF';
     if (btnPlayPause) btnPlayPause.setAttribute('aria-pressed', on ? 'true' : 'false');
     if (playerWidget) playerWidget.classList.toggle('sound-off', !on);
@@ -485,12 +486,12 @@
   // the player's one control: mute / unmute the live stream (starting or rejoining it if needed)
   function toggleSound() {
     if (!hasStarted) { setSound(true); startExperience(); return; }
-    if (audio.paused) { setSound(true); rejoinLive(); return; }
+    if (audio.paused && !videoActive) { setSound(true); rejoinLive(); return; }
     setSound(!soundOn);
   }
 
   function listen(on) {
-    if (on && hasStarted && audio.paused) rejoinLive();
+    if (on && hasStarted && audio.paused && !videoActive) rejoinLive();
     else if (on && !hasStarted) startExperience();
     setSound(on);
   }
@@ -658,6 +659,18 @@
   else if (videoScreen) videoScreen.appendChild(videoEl);
 
   function syncVideoSound() { videoEl.muted = !soundOn; }
+
+  // iOS only lets a media element play with sound once a tap has played it. Play a silent clip in the
+  // video element during the START tap, so the show video can start on its own later.
+  let videoUnlocked = false;
+  function unlockShowVideo() {
+    if (videoUnlocked || videoEl.getAttribute('src')) return;
+    videoUnlocked = true;
+    videoEl.src = '/assets/silence.mp4';
+    const p = videoEl.play(); // the call inside the tap is what unlocks it...
+    videoEl.pause();          // ...but it must never actually play, or iOS pauses the radio for it
+    if (p) p.then(() => vlog('video_unlocked', { how: 'played' })).catch(err => vlog('video_unlocked', { how: String(err).slice(0, 60) }));
+  }
   // ?debug: telemetry to the server (data/vlog.jsonl) and hooks for sync testing
   const debugMode = videoQs.has('debug');
   const vlogDevice = Math.random().toString(36).slice(2, 8);
@@ -680,6 +693,21 @@
   }
   if (debugMode) {
     setInterval(vlogFlush, 2000);
+    // full state snapshot every 2s
+    setInterval(() => vlog('state', {
+      radio: { paused: audio.paused, rs: audio.readyState, ns: audio.networkState, muted: audio.muted, src: (audio.currentSrc || '').slice(-22) },
+      video: { paused: videoEl.paused, rs: videoEl.readyState, muted: videoEl.muted, src: (videoEl.currentSrc || '').slice(-22), dur: videoEl.duration || null },
+      soundOn, isPlaying, reconnecting, hasStarted, ui: playText ? playText.textContent : null,
+      gain: gainNode ? +gainNode.gain.value.toFixed(2) : null, ctx: audioContext ? audioContext.state : null,
+      est: +streamDelay().toFixed(2), show: show ? { pa: show.playedAt, startAt: show.startAt === Infinity ? null : show.startAt / 1000 } : null,
+      title: trackTitleVal ? trackTitleVal.textContent.slice(0, 40) : null, winVideo: winVideo ? !winVideo.classList.contains('hidden') : null
+    }), 2000);
+    setInterval(() => { if (hasStarted && isPlaying && !videoActive && audio.paused && !reconnecting) vlog('radio_paused_unexpectedly'); }, 2000);
+    document.addEventListener('click', e => { const el = e.target.closest('button,a,[data-nav],[data-tab]') || e.target; vlog('click', { el: (el.id || el.className || el.tagName || '').toString().slice(0, 40), text: (el.textContent || '').trim().slice(0, 30) }); }, true);
+    window.addEventListener('error', e => vlog('js_error', { msg: String(e.message).slice(0, 200), src: (e.filename || '').slice(-30), line: e.lineno }));
+    window.addEventListener('unhandledrejection', e => vlog('js_rejection', { msg: String(e.reason).slice(0, 200) }));
+    const warn = console.warn.bind(console);
+    console.warn = (...a) => { vlog('console_warn', { msg: a.map(String).join(' ').slice(0, 200) }); warn(...a); };
     document.addEventListener('visibilitychange', () => { vlog('visibility'); vlogFlush(); });
     vlog('load', { ua: navigator.userAgent.slice(0, 160), w: innerWidth, venue: venueMode });
     ['waiting', 'stalled', 'seeking', 'seeked', 'playing', 'pause', 'ended'].forEach(ev => videoEl.addEventListener(ev, () => vlog('video_' + ev)));
@@ -694,7 +722,10 @@
     videoEl.pause();
     videoEl.classList.remove('on');
     document.body.classList.remove('video-on');
-    applySoundOutput(); // radio back
+    // A fresh connection starts one normal stream delay behind live, i.e. right where the video ends
+    if (hasStarted && isPlaying) { initAudioEngine(); connectFresh(); }
+    applySoundOutput();
+    updateSoundUI();
   }
 
   function tickShowVideo() {
@@ -706,7 +737,8 @@
     if (pos < 0 || !hasStarted || document.hidden) return stopShowVideo();
     if (!videoActive) {
       videoActive = true;
-      applySoundOutput(); // radio muted
+      audio.pause(); // the show replaces the radio; it reconnects fresh at the end
+      applySoundOutput();
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
       if (!venueMode) openFloatingWindow('video');
@@ -719,9 +751,11 @@
     }
   }
   setInterval(tickShowVideo, 250);
+  videoEl.addEventListener('play', updateSoundUI);
+  videoEl.addEventListener('pause', updateSoundUI);
   setInterval(() => { if (show) vlog('tick', { pos: +((Date.now() + clockOffsetMs - show.startAt) / 1000).toFixed(2), est: +streamDelay().toFixed(2) }); }, 1000);
-  videoEl.addEventListener('ended', () => { show = null; stopShowVideo(); });
-  videoEl.addEventListener('error', () => { vlog('video_error'); console.warn('Show video failed to load'); show = null; stopShowVideo(); });
+  videoEl.addEventListener('ended', () => { if (!videoActive) return; show = null; stopShowVideo(); });
+  videoEl.addEventListener('error', () => { if (!show) return; vlog('video_error'); console.warn('Show video failed to load'); show = null; stopShowVideo(); });
 
   function syncShowVideo(np) {
     if (!np?.video) return; // the video's own end stops it: the stream lags the API
@@ -730,6 +764,7 @@
     show = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
     vlog('show_seen', { playedAt: show.playedAt, est: +streamDelay().toFixed(2), id });
     if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
+    vlog('show_src', { pa: np.played_at });
     syncVideoSound();
   }
 
@@ -740,6 +775,7 @@
       const t1 = Date.now();
       if (!res.ok) return;
       const serverTime = Number(res.headers.get('X-Server-Time'));
+      if (debugMode) vlog('poll', { ms: t1 - t0, cache: res.headers.get('X-Cache') });
       if (serverTime) clockOffsetMs = serverTime - (t0 + t1) / 2;
       const data = await res.json();
       syncShowVideo(data?.now_playing);
