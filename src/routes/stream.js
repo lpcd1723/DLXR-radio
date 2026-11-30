@@ -219,6 +219,41 @@ function registerStreamRoutes(app, options) {
     });
   });
 
+  // Lineup for the SHOWS window: AzuraCast's scheduled playlists and DJ slots.
+  // Cached 30s; if AzuraCast is down the last good copy (or []) is served.
+  let cachedSchedule = '[]';
+  let cachedScheduleTime = 0;
+  app.get('/api/schedule', (req, res) => {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, max-age=0');
+    if (Date.now() - cachedScheduleTime < 30000) return res.send(cachedSchedule);
+
+    const up = https.get(`https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/schedule?rows=20`, { agent: httpsAgent }, (r) => {
+      r.setEncoding('utf8');
+      r.on('error', (e) => up.emit('error', e));
+      let data = '';
+      r.on('data', (chunk) => { data += chunk; });
+      r.on('end', () => {
+        try {
+          const items = JSON.parse(data);
+          if (!Array.isArray(items)) throw new Error(`HTTP ${r.statusCode}`);
+          cachedSchedule = JSON.stringify(items.map(i => ({
+            type: i.type, title: i.title || i.name, start: i.start_timestamp, end: i.end_timestamp
+          })));
+          cachedScheduleTime = Date.now();
+        } catch (err) {
+          console.error('Schedule parse error:', err.message);
+        }
+        if (!res.headersSent) res.send(cachedSchedule);
+      });
+    });
+    up.setTimeout(5000, () => up.destroy(new Error('AzuraCast timeout')));
+    up.on('error', (err) => {
+      console.error('Schedule proxy error:', err.message);
+      if (!res.headersSent) res.send(cachedSchedule);
+    });
+  });
+
   // Album Art proxy endpoint
   app.get('/api/station/:stationId/art/:artPath', (req, res) => {
     const { stationId, artPath } = req.params;

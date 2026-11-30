@@ -615,7 +615,8 @@ html.skin-wash #visualizer-canvas { transition: none !important; }
 }
 
 .shows-now { font-size: 13px; font-weight: 700; }
-.shows-next { font-size: 13px; color: var(--ink-92); }
+.shows-next { font-size: 13px; color: var(--ink-92); white-space: pre-wrap; }
+.shows-later { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-92); white-space: pre-wrap; }
 
 /* ─── FLOATING WINDOWS (VIDEO / CHAT / BUG) ──────────────── */
 
