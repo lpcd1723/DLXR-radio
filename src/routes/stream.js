@@ -1,10 +1,13 @@
 const https = require('https');
+const fs = require('fs');
+const path = require('path');
 
 function registerStreamRoutes(app, options) {
   const {
     AZURACAST_HOST,
     STATION_SHORTCODE,
     httpsAgent,
+    DATA_DIR,
     wss
   } = options;
 
@@ -60,8 +63,21 @@ function registerStreamRoutes(app, options) {
   let cachedNowPlayingTime = 0;
   const CACHE_TTL_MS = 2500; // 2.5s cache prevents thundering herd to AzuraCast
 
+  // data/videos.json maps an AzuraCast song id or title to a video URL, e.g. {"DLXR VIDEO SYNC TEST": "/media/test-show.mp4"}
+  function videoFor(song) {
+    if (!song || !DATA_DIR) return null;
+    try {
+      const map = JSON.parse(fs.readFileSync(path.join(DATA_DIR, 'videos.json'), 'utf8'));
+      return map[song.id] || map[song.title] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
   app.get('/api/nowplaying', (req, res) => {
     const now = Date.now();
+    // Browsers line their clocks up with this to start show videos on time (same box as AzuraCast)
+    res.setHeader('X-Server-Time', String(now));
     if (cachedNowPlaying && (now - cachedNowPlayingTime < CACHE_TTL_MS)) {
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Access-Control-Allow-Origin', '*');
@@ -94,6 +110,9 @@ function registerStreamRoutes(app, options) {
           if (json?.now_playing?.song?.art) {
             json.now_playing.song.art = scrubArtUrl(json.now_playing.song.art);
           }
+          const video = videoFor(json?.now_playing?.song);
+          if (video) json.now_playing.video = video;
+
           if (json?.playing_next?.song?.art) {
             json.playing_next.song.art = scrubArtUrl(json.playing_next.song.art);
           }

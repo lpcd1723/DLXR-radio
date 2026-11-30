@@ -71,6 +71,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
   }
 }));
 
+// Show videos for the opening night, from data/media (Range requests work, so players can seek)
+app.use('/media', express.static(path.join(DATA_DIR, 'media'), { maxAge: '1h', fallthrough: false }));
+
 // CORS headers
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
@@ -117,6 +120,7 @@ registerStreamRoutes(app, {
   AZURACAST_HOST,
   STATION_SHORTCODE,
   httpsAgent,
+  DATA_DIR,
   wss: chatService.wss
 });
 

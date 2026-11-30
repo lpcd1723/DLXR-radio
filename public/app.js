@@ -12,6 +12,7 @@
   let hasStarted = false;
   let soundOn = true;   // SOUND ON/OFF only mutes: the stream and visualiser keep going
   let gainNode = null;
+  let videoActive = false; // a show video is playing instead of the radio audio
   // WebKit (Safari, iOS) plays a live stream straight from the <audio> element: the Web Audio
   // graph only ever gets silence, so a gain of 0 mutes nothing. We listen on a tap and, if the
   // graph stays dead while the stream plays, mute the element itself instead.
@@ -453,11 +454,12 @@
 
   function applySoundOutput() {
     if (gainNode && audioContext && !graphDeaf) {
-      gainNode.gain.setTargetAtTime(soundOn ? 1 : 0, audioContext.currentTime, 0.04);
+      gainNode.gain.setTargetAtTime(soundOn && !videoActive ? 1 : 0, audioContext.currentTime, 0.04);
       if (audio) audio.muted = false; // muting the element would also starve the visualiser
     } else if (audio) {
-      audio.muted = !soundOn;
+      audio.muted = !soundOn || videoActive;
     }
+    if (typeof syncVideoSound === 'function') syncVideoSound();
   }
 
   function setSound(on) {
@@ -622,11 +624,88 @@
     }
   }
 
+  // ─── SHOW VIDEO ─────────────────────────────────────────────────────────
+  // AzuraCast plays a show's audio on air like any track. Each listener hears the stream a few seconds
+  // late (streamDelay), so at played_at + that delay the site mutes the radio and plays the show's video, which
+  // carries its own audio, so lip sync is exact. The radio keeps running underneath: if the video
+  // fails, stalls or the tab is backgrounded, it falls back to the radio, which is playing the show anyway.
+  const videoQs = new URLSearchParams(location.search);
+  // Seconds from AzuraCast's played_at until audio reaches the browser's buffer: liquidsoap, Icecast,
+  // the proxy and Cloudflare. Same for everyone; measured 4.6s on 2026-11-30 (?vpipe= overrides).
+  const PIPE_DELAY = Number(videoQs.get('vpipe')) || 4.6;
+  // This browser's total delay = that + what it has buffered but not played yet (varies per browser)
+  function streamDelay() {
+    if (videoQs.get('vdelay')) return Number(videoQs.get('vdelay'));
+    const b = audio && audio.buffered;
+    const ahead = b && b.length ? b.end(b.length - 1) - audio.currentTime : 0;
+    return PIPE_DELAY + Math.min(Math.max(ahead, 0), 30);
+  }
+  const venueMode = videoQs.has('venue'); // chapel laptop: video fullscreen over everything
+  let clockOffsetMs = 0;
+  let show = null; // { id, url, startAt (ms, server clock) }
+  const videoEl = document.createElement('video');
+  videoEl.playsInline = true;
+  videoEl.preload = 'auto';
+  videoEl.className = 'show-video';
+  const videoScreen = winVideo && winVideo.querySelector('.video-screen');
+  if (venueMode) document.body.appendChild(videoEl);
+  else if (videoScreen) videoScreen.appendChild(videoEl);
+
+  function syncVideoSound() { videoEl.muted = !soundOn; }
+  // ?debug: hooks for sync testing (stream analyser + the video schedule)
+  if (videoQs.has('debug')) window.__dlxrVideo = { videoEl, tap: () => tapNode, get show() { return show; }, get active() { return videoActive; }, streamDelay, serverNow: () => Date.now() + clockOffsetMs };
+
+  function stopShowVideo() {
+    if (!videoActive) return;
+    videoActive = false;
+    videoEl.pause();
+    videoEl.classList.remove('on');
+    document.body.classList.remove('video-on');
+    applySoundOutput(); // radio back
+  }
+
+  function tickShowVideo() {
+    if (!show) return stopShowVideo();
+    if (!videoActive) show.startAt = (show.playedAt + streamDelay()) * 1000; // fixed once playing
+    const pos = (Date.now() + clockOffsetMs - show.startAt) / 1000;
+    const dur = videoEl.duration || Infinity;
+    if (pos >= dur) { show = null; return stopShowVideo(); }
+    if (pos < 0 || !hasStarted || document.hidden) return stopShowVideo();
+    if (!videoActive) {
+      videoActive = true;
+      applySoundOutput(); // radio muted
+      videoEl.classList.add('on');
+      document.body.classList.add('video-on');
+      if (!venueMode) openFloatingWindow('video');
+      videoEl.currentTime = pos;
+      videoEl.play().catch(err => { console.warn('Show video blocked:', err); show = null; stopShowVideo(); });
+    } else if (!videoEl.seeking && Math.abs(videoEl.currentTime - pos) > 0.75) {
+      videoEl.currentTime = pos; // drifted (buffering, throttled tab): jump back onto the schedule
+    }
+  }
+  setInterval(tickShowVideo, 250);
+  videoEl.addEventListener('ended', () => { show = null; stopShowVideo(); });
+  videoEl.addEventListener('error', () => { console.warn('Show video failed to load'); show = null; stopShowVideo(); });
+
+  function syncShowVideo(np) {
+    if (!np?.video) return; // the video's own end stops it: the stream lags the API
+    const id = String(np.sh_id || np.played_at);
+    if (show && show.id === id) return;
+    show = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
+    if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
+    syncVideoSound();
+  }
+
   async function pollNowPlaying() {
     try {
+      const t0 = Date.now();
       const res = await fetch('/api/nowplaying');
+      const t1 = Date.now();
       if (!res.ok) return;
+      const serverTime = Number(res.headers.get('X-Server-Time'));
+      if (serverTime) clockOffsetMs = serverTime - (t0 + t1) / 2;
       const data = await res.json();
+      syncShowVideo(data?.now_playing);
 
       const song = data?.now_playing?.song;
       const station = data?.station;
