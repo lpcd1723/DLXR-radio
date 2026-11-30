@@ -13,6 +13,7 @@
   let soundOn = true;   // SOUND ON/OFF only mutes: the stream and visualiser keep going
   let gainNode = null;
   let videoActive = false; // a show video is playing instead of the radio audio
+  let radioConnectT = null; // when this browser last (re)connected to /stream (show-video delay)
   // WebKit (Safari, iOS) plays a live stream straight from the <audio> element: the Web Audio
   // graph only ever gets silence, so a gain of 0 mutes nothing. We listen on a tap and, if the
   // graph stays dead while the stream plays, mute the element itself instead.
@@ -425,6 +426,7 @@
       gainNode.gain.setValueAtTime(0, t + 0.12);
       gainNode.gain.linearRampToValueAtTime(1, t + 0.75);
     }
+    radioConnectT = performance.now(); // first connect (preload=none: the request starts here)
     audio.play().catch(e => {
       // autoplay refused even after the tap: leave SOUND OFF showing, the next tap on it rejoins live
       if (e.name === 'NotAllowedError') { updateSoundUI(); return; }
@@ -630,15 +632,19 @@
   // carries its own audio, so lip sync is exact. The radio keeps running underneath: if the video
   // fails, stalls or the tab is backgrounded, it falls back to the radio, which is playing the show anyway.
   const videoQs = new URLSearchParams(location.search);
-  // Seconds from AzuraCast's played_at until audio reaches the browser's buffer: liquidsoap, Icecast,
-  // the proxy and Cloudflare. Same for everyone; measured 4.6s on 2026-11-30 (?vpipe= overrides).
-  const PIPE_DELAY = Number(videoQs.get('vpipe')) || 4.6;
-  // This browser's total delay = that + what it has buffered but not played yet (varies per browser)
+  // Seconds from AzuraCast's played_at until this browser plays the same audio. Every listener starts
+  // behind the live edge by Icecast's burst (256KB = 10.9s at 192k), and the edge leads played_at by
+  // ~4.6s (both measured 2026-11-30), so the base is ~6.3s. On top comes this browser's own startup and
+  // stalls: time since it connected minus audio actually played. Same in every browser, unlike
+  // audio.buffered (Chrome reports ~2s of it, Safari the whole burst). ?vbase / ?vdelay override.
+  const STREAM_BASE = Number(videoQs.get('vbase')) || 6.3;
+  function radioLag() {
+    if (radioConnectT === null || !audio) return 0;
+    return Math.min(Math.max((performance.now() - radioConnectT) / 1000 - audio.currentTime, 0), 60);
+  }
   function streamDelay() {
     if (videoQs.get('vdelay')) return Number(videoQs.get('vdelay'));
-    const b = audio && audio.buffered;
-    const ahead = b && b.length ? b.end(b.length - 1) - audio.currentTime : 0;
-    return PIPE_DELAY + Math.min(Math.max(ahead, 0), 30);
+    return STREAM_BASE + radioLag();
   }
   const venueMode = videoQs.has('venue'); // chapel laptop: video fullscreen over everything
   let clockOffsetMs = 0;
@@ -652,11 +658,38 @@
   else if (videoScreen) videoScreen.appendChild(videoEl);
 
   function syncVideoSound() { videoEl.muted = !soundOn; }
-  // ?debug: hooks for sync testing (stream analyser + the video schedule)
-  if (videoQs.has('debug')) window.__dlxrVideo = { videoEl, tap: () => tapNode, get show() { return show; }, get active() { return videoActive; }, streamDelay, serverNow: () => Date.now() + clockOffsetMs };
+  // ?debug: telemetry to the server (data/vlog.jsonl) and hooks for sync testing
+  const debugMode = videoQs.has('debug');
+  const vlogDevice = Math.random().toString(36).slice(2, 8);
+  let vlogBuf = [];
+  function vlog(kind, data) {
+    if (!debugMode) return;
+    const b = audio && audio.buffered;
+    vlogBuf.push(Object.assign({
+      dev: vlogDevice, kind, t: Date.now() + clockOffsetMs,
+      ahead: b && b.length ? +(b.end(b.length - 1) - audio.currentTime).toFixed(2) : null,
+      act: +(audio ? audio.currentTime : 0).toFixed(2),
+      vpos: +videoEl.currentTime.toFixed(2), active: videoActive, hidden: document.hidden, lag: +radioLag().toFixed(2)
+    }, data || {}));
+  }
+  function vlogFlush() {
+    if (!vlogBuf.length) return;
+    const body = JSON.stringify(vlogBuf); vlogBuf = [];
+    if (document.hidden && navigator.sendBeacon) navigator.sendBeacon('/api/vlog', new Blob([body], { type: 'application/json' }));
+    else fetch('/api/vlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+  }
+  if (debugMode) {
+    setInterval(vlogFlush, 2000);
+    document.addEventListener('visibilitychange', () => { vlog('visibility'); vlogFlush(); });
+    vlog('load', { ua: navigator.userAgent.slice(0, 160), w: innerWidth, venue: venueMode });
+    ['waiting', 'stalled', 'seeking', 'seeked', 'playing', 'pause', 'ended'].forEach(ev => videoEl.addEventListener(ev, () => vlog('video_' + ev)));
+    if (audio) ['waiting', 'stalled', 'playing', 'pause'].forEach(ev => audio.addEventListener(ev, () => vlog('radio_' + ev)));
+  }
+  if (debugMode) window.__dlxrVideo = { videoEl, tap: () => tapNode, get show() { return show; }, get active() { return videoActive; }, streamDelay, serverNow: () => Date.now() + clockOffsetMs };
 
   function stopShowVideo() {
     if (!videoActive) return;
+    vlog('video_off', { reason: show ? 'fallback' : 'end' });
     videoActive = false;
     videoEl.pause();
     videoEl.classList.remove('on');
@@ -677,21 +710,25 @@
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
       if (!venueMode) openFloatingWindow('video');
+      vlog('video_on', { pos: +pos.toFixed(2), delay: +((show.startAt / 1000) - show.playedAt).toFixed(2), playedAt: show.playedAt });
       videoEl.currentTime = pos;
-      videoEl.play().catch(err => { console.warn('Show video blocked:', err); show = null; stopShowVideo(); });
+      videoEl.play().catch(err => { vlog('video_blocked', { err: String(err).slice(0, 120) }); console.warn('Show video blocked:', err); show = null; stopShowVideo(); });
     } else if (!videoEl.seeking && Math.abs(videoEl.currentTime - pos) > 0.75) {
+      vlog('video_resync', { pos: +pos.toFixed(2), drift: +(videoEl.currentTime - pos).toFixed(2) });
       videoEl.currentTime = pos; // drifted (buffering, throttled tab): jump back onto the schedule
     }
   }
   setInterval(tickShowVideo, 250);
+  setInterval(() => { if (show) vlog('tick', { pos: +((Date.now() + clockOffsetMs - show.startAt) / 1000).toFixed(2), est: +streamDelay().toFixed(2) }); }, 1000);
   videoEl.addEventListener('ended', () => { show = null; stopShowVideo(); });
-  videoEl.addEventListener('error', () => { console.warn('Show video failed to load'); show = null; stopShowVideo(); });
+  videoEl.addEventListener('error', () => { vlog('video_error'); console.warn('Show video failed to load'); show = null; stopShowVideo(); });
 
   function syncShowVideo(np) {
     if (!np?.video) return; // the video's own end stops it: the stream lags the API
     const id = String(np.sh_id || np.played_at);
     if (show && show.id === id) return;
     show = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
+    vlog('show_seen', { playedAt: show.playedAt, est: +streamDelay().toFixed(2), id });
     if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
     syncVideoSound();
   }
@@ -1665,6 +1702,7 @@
     clearTimeout(reconnectTimer); reconnectTimer = null;
     audio.pause();
     audio.src = `/stream?r=${Date.now()}`;
+    radioConnectT = performance.now();
     lastProgressAt = Date.now();
     audio.play().catch(e => { if (e.name !== 'AbortError') scheduleReconnect('play() failed: ' + e.name); });
   }
