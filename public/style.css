@@ -1472,3 +1472,9 @@ html[data-skin="LIGHT"] .chat-dj-badge {
   body[data-page]:not([data-page="listen"]) .sound-btn { flex-basis: auto; width: 44px; height: 40px; padding: 0; }
 }
 
+
+/* Show video (opening night): plays in the VIDEO window, or fullscreen in venue mode (?venue) */
+.show-video { display: none; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.show-video.on { display: block; }
+.video-screen:has(.show-video.on) .win-label { display: none; }
+body > .show-video.on { position: fixed; inset: 0; z-index: 9999; }

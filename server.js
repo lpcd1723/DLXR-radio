@@ -71,6 +71,9 @@ app.use(express.static(path.join(__dirname, 'public'), {
   }
 }));
 
+// Show videos for the opening night, from data/media (Range requests work, so players can seek)
+app.use('/media', express.static(path.join(DATA_DIR, 'media'), { maxAge: '1h', fallthrough: false }));
+
 // CORS headers
 app.use((req, res, next) => {
   res.header('Access-Control-Allow-Origin', '*');
@@ -117,6 +120,7 @@ registerStreamRoutes(app, {
   AZURACAST_HOST,
   STATION_SHORTCODE,
   httpsAgent,
+  DATA_DIR,
   wss: chatService.wss
 });
 
@@ -124,6 +128,19 @@ registerStreamRoutes(app, {
 // Public, so capped: 5 reports per IP per hour, short fields, and the log file
 // stops growing at 5MB (it lives on the home server's shared disk).
 const reportTimes = new Map(); // ip -> [timestamps]
+// Video sync telemetry (?debug only): browsers post timing events, appended to data/vlog.jsonl (5MB cap)
+app.post('/api/vlog', (req, res) => {
+  const file = path.join(DATA_DIR, 'vlog.jsonl');
+  try {
+    const events = Array.isArray(req.body) ? req.body.slice(0, 300) : [];
+    if (events.length && !(fs.existsSync(file) && fs.statSync(file).size > 5e6)) {
+      const rx = Date.now();
+      fs.appendFileSync(file, events.map(e => JSON.stringify(Object.assign({}, e, { rx }))).join('\n') + '\n');
+    }
+  } catch (e) {}
+  res.status(204).end();
+});
+
 app.post('/api/report', (req, res) => {
   const ip = clientIp(req);
   const recent = (reportTimes.get(ip) || []).filter(t => Date.now() - t < 3600 * 1000);
