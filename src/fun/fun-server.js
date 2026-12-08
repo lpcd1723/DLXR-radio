@@ -1,0 +1,316 @@
+// fun-server.js: the data behind the FUN window. No database: small files in DATA_DIR/fun.
+//   hearts.jsonl       one line per (listener, song), the first time they heart it. LOVED reads this.
+//   notes.json         the notes wall, newest first
+//   doodle.json        every stroke on the wall (one 6000×4000 board you scroll around)
+//   suggestions.jsonl  songs people want added to the rotation (private: only the station reads it)
+//   films.json         [{ title, by, src, year }], filled in by hand
+// Live bits (hearts floating, strokes, new notes) ride the chat socket.
+// Heart counts are for admins only; listeners just see hearts float.
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const { hasSlur, SLUR_REPLY } = require('../moderation');
+
+function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACAST_API_KEY, DATA_DIR, chat }) {
+  const dir = path.join(DATA_DIR, 'fun');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = n => path.join(dir, n);
+  const readJson = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch (e) { return d; } };
+  const readLines = n => { try { return fs.readFileSync(file(n), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)); } catch (e) { return []; } };
+  const timers = {};
+  const saveSoon = (n, get) => { clearTimeout(timers[n]); timers[n] = setTimeout(() => fs.promises.writeFile(file(n), JSON.stringify(get())).catch(() => {}), 1500); };
+  const append = (n, obj) => {
+    let size = 0;
+    try { size = fs.statSync(file(n)).size; } catch (e) {}
+    if (size < 5e6) fs.promises.appendFile(file(n), JSON.stringify(obj) + '\n').catch(() => {});
+  };
+  const clean = (s, max) => String(s || '').replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim().slice(0, max);
+
+  function az(p, { key = false } = {}) {
+    return new Promise((resolve, reject) => {
+      const req = https.get(`https://${AZURACAST_HOST}${p}`, {
+        agent: httpsAgent,
+        headers: key ? { 'X-API-Key': AZURACAST_API_KEY } : {}
+      }, r => {
+        let d = '';
+        r.setEncoding('utf8');
+        r.on('data', c => d += c);
+        r.on('error', reject);
+        r.on('end', () => { try { resolve(JSON.parse(d)); } catch (e) { reject(e); } });
+      });
+      req.setTimeout(8000, () => req.destroy(new Error('AzuraCast timeout')));
+      req.on('error', reject);
+    });
+  }
+  const artPath = u => (typeof u === 'string' && (u.match(/\/api\/station\/[^/]+\/art\/[^/?]+/) || [])[0]) || '';
+
+  // ── hearts: tap as much as you like (everyone sees every tap float up),
+  //    but each listener counts once per song per week (rolls with LOVED) ──
+  const WEEK = 7 * 24 * 3600 * 1000;
+  const hearted = new Map(); // songId -> Map(sessionId -> timestamp)
+  const pruneHearts = (song) => {
+    const map = hearted.get(song);
+    if (!map) return null;
+    const cutoff = Date.now() - WEEK;
+    for (const [sid, t] of map) if (t < cutoff) map.delete(sid);
+    return map;
+  };
+  readLines('hearts.jsonl').forEach(h => {
+    if (Date.now() - h.t >= WEEK) return;
+    if (!hearted.has(h.song)) hearted.set(h.song, new Map());
+    hearted.get(h.song).set(h.sid, h.t);
+  });
+  const songNow = () => global.latestNowPlaying || {};
+  const heartCount = id => (pruneHearts(id) || new Map()).size;
+
+  const toAdmins = msg => {
+    const payload = JSON.stringify(msg);
+    chat.wss.clients.forEach(c => { if (c.isDJ && c.readyState === 1) c.send(payload); });
+  };
+  function onHeart(ws) {
+    const np = songNow();
+    chat.broadcast({ type: 'heart' }, ws); // everyone else: a heart floats up
+    if (!np.id || !ws.sessionId) return;
+    if (!hearted.has(np.id)) hearted.set(np.id, new Map());
+    const map = pruneHearts(np.id);
+    if (map.has(ws.sessionId)) return;
+    const now = Date.now();
+    map.set(ws.sessionId, now);
+    append('hearts.jsonl', { t: now, song: np.id, artist: np.artist, title: np.title, sid: ws.sessionId });
+    toAdmins({ type: 'heart_count', song: np.id, count: map.size });
+  }
+  function onHeartsGet(ws) {
+    const np = songNow();
+    if (ws.isDJ && np.id) ws.send(JSON.stringify({ type: 'heart_count', song: np.id, count: heartCount(np.id) }));
+  }
+
+  // LOVED: this week's most-hearted songs (one heart per listener per song). Ranked, no numbers.
+  app.get('/api/fun/loved', (req, res) => {
+    const since = Date.now() - WEEK, by = new Map();
+    readLines('hearts.jsonl').forEach(h => {
+      if (h.t < since) return;
+      const s = by.get(h.song) || { artist: h.artist, title: h.title, n: 0 };
+      s.n++;
+      by.set(h.song, s);
+    });
+    res.json([...by.values()].sort((a, b) => b.n - a.n).slice(0, 20).map(({ artist, title }) => ({ artist, title })));
+  });
+
+  // ── notes: short posts, optionally pinned to the song that was playing ───
+  const notes = readJson('notes.json', []);
+  const publicNote = ({ sid, ...n }) => n; // who posted it (session) stays on the server
+  const refuse = (ws, message) => ws.send(JSON.stringify({ type: 'fun_refused', message }));
+  app.get('/api/fun/notes', (req, res) => res.json(notes.slice(0, 100).map(publicNote)));
+
+  function onNote(ws, data) {
+    if (!ws.userHandle) return ws.send(JSON.stringify({ type: 'error', code: 'handle_required', message: 'pick a handle first' }));
+    if (chat.isMuted(ws.sessionId, ws.userHandle)) return;
+    const text = clean(data.text, 280);
+    if (!text) return;
+    if (hasSlur(text)) return refuse(ws, SLUR_REPLY);
+    // 5 notes a minute each, so one person can't push everyone else's notes off the board
+    ws.noteTimes = (ws.noteTimes || []).filter(t => Date.now() - t < 60 * 1000);
+    if (ws.noteTimes.length >= 5 && !ws.isDJ) return refuse(ws, 'slow down a sec. try again in a minute.');
+    ws.noteTimes.push(Date.now());
+    const np = songNow();
+    const note = {
+      id: `n_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      user: ws.userHandle,
+      color: ws.userColor,
+      text,
+      song: data.withSong && np.title ? { artist: np.artist, title: np.title, art: np.art || '' } : null,
+      t: Date.now(),
+      sid: ws.sessionId || ''
+    };
+    notes.unshift(note);
+    notes.length = Math.min(notes.length, 300);
+    saveSoon('notes.json', () => notes);
+    chat.broadcast({ type: 'note', note: publicNote(note) });
+  }
+
+  // the person who posted it, or an admin (notes from before sessions were kept go by handle)
+  function onNoteDelete(ws, data) {
+    const i = notes.findIndex(n => n.id === data.id);
+    if (i < 0) return;
+    const n = notes[i];
+    const own = n.sid ? ws.sessionId && n.sid === ws.sessionId : ws.userHandle && n.user === ws.userHandle;
+    if (!ws.isDJ && !own) return refuse(ws, 'only the person who posted it can delete it.');
+    notes.splice(i, 1);
+    saveSoon('notes.json', () => notes);
+    chat.broadcast({ type: 'note_deleted', id: data.id });
+  }
+
+  // ── doodle wall: strokes as flat [x,y,x,y…] on a 6000×4000 board ────────
+  // Anyone can erase or clear: it's a shared wall, things get drawn over.
+  const doodle = readJson('doodle.json', []);
+  let strokeId = doodle.reduce((m, s) => Math.max(m, s.id || 0), 0);
+  app.get('/api/fun/doodle', (req, res) => res.json(doodle));
+
+  function onStroke(ws, data) {
+    if (chat.isMuted(ws.sessionId, ws.userHandle)) return;
+    const p = Array.isArray(data.p) ? data.p.slice(0, 240) : [];
+    if (p.length < 4 || p.length % 2 || !p.every((v, i) => Number.isInteger(v) && v >= 0 && v <= (i % 2 ? 4000 : 6000))) return;
+    const stroke = { id: ++strokeId, p, w: data.w === 2 ? 2 : 1 };
+    doodle.push(stroke);
+    if (doodle.length > 40000) doodle.splice(0, doodle.length - 40000);
+    saveSoon('doodle.json', () => doodle);
+    chat.broadcast({ type: 'stroke', stroke }, ws);
+    ws.send(JSON.stringify({ type: 'stroke_id', k: data.k, id: stroke.id })); // the drawer learns its id (for the eraser)
+  }
+
+  // where someone's pen is on the wall: passed straight on, never saved
+  function onCursor(ws, data) {
+    ws.cid = ws.cid || Math.random().toString(36).slice(2, 9);
+    if (data.gone) return chat.broadcast({ type: 'cursor', c: ws.cid, gone: true }, ws);
+    const x = Math.round(Number(data.x)), y = Math.round(Number(data.y));
+    if (!(x >= 0 && x <= 6000 && y >= 0 && y <= 4000)) return;
+    chat.broadcast({ type: 'cursor', c: ws.cid, x, y, down: !!data.down, n: ws.userHandle || '', col: ws.userColor || '' }, ws);
+  }
+
+  function onDoodleErase(ws, data) {
+    if (!Array.isArray(data.ids) || chat.isMuted(ws.sessionId, ws.userHandle)) return;
+    const gone = new Set(data.ids.slice(0, 500).map(Number));
+    for (let i = doodle.length - 1; i >= 0; i--) if (gone.has(doodle[i].id)) doodle.splice(i, 1);
+    saveSoon('doodle.json', () => doodle);
+    chat.broadcast({ type: 'doodle_erased', ids: [...gone] });
+  }
+
+  function onDoodleClear(ws) {
+    if (chat.isMuted(ws.sessionId, ws.userHandle)) return;
+    doodle.length = 0;
+    saveSoon('doodle.json', () => doodle);
+    chat.broadcast({ type: 'doodle_cleared' });
+  }
+
+  // ── suggestions: songs to add to the rotation (the curation queue reads the file) ─
+  const suggestTimes = new Map(); // ip -> [timestamps]
+  app.post('/api/fun/suggest', (req, res) => {
+    const ip = req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '';
+    const recent = (suggestTimes.get(ip) || []).filter(t => Date.now() - t < 3600 * 1000);
+    if (recent.length >= 10) return res.status(429).json({ error: 'too many suggestions right now. try again later.' });
+    const s = {
+      id: `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      artist: clean(req.body?.artist, 80),
+      title: clean(req.body?.title, 120),
+      link: /^https?:\/\//.test(req.body?.link || '') ? clean(req.body.link, 300) : '',
+      user: clean(req.body?.user, 18).replace(/[^a-zA-Z0-9_\-.]/g, ''),
+      t: Date.now()
+    };
+    if (!s.artist && !s.title) return res.status(400).json({ error: 'artist or title needed' });
+    if (hasSlur(`${s.artist} ${s.title} ${s.user}`)) return res.status(400).json({ error: SLUR_REPLY });
+    if (suggestTimes.size > 5000) suggestTimes.clear();
+    suggestTimes.set(ip, [...recent, Date.now()]);
+    append('suggestions.jsonl', s);
+    res.json({ ok: true });
+  });
+
+  // ── crates: random requestable records (AzuraCast's request list, cached) ─
+  let library = [], libraryAt = 0;
+  async function getLibrary() {
+    if (library.length && Date.now() - libraryAt < 15 * 60 * 1000) return library;
+    const list = await az(`/api/station/${STATION_SHORTCODE}/requests`);
+    if (Array.isArray(list)) {
+      library = list.filter(x => x?.song?.title).map(x => ({
+        id: x.request_id, artist: x.song.artist, title: x.song.title, album: x.song.album, art: artPath(x.song.art)
+      }));
+      libraryAt = Date.now();
+    }
+    return library;
+  }
+  app.get('/api/fun/crate', async (req, res) => {
+    try {
+      const lib = await getLibrary();
+      const n = Math.min(40, Math.max(1, Number(req.query.n) || 24));
+      const out = [];
+      for (let i = 0; i < n && lib.length; i++) out.push(lib[Math.floor(Math.random() * lib.length)]);
+      res.json(out);
+    } catch (e) {
+      res.status(502).json({ error: 'library unavailable' });
+    }
+  });
+  async function onCrateRequest(ws, data) {
+    const item = (await getLibrary().catch(() => [])).find(x => x.id === data.id);
+    if (item) chat.submitTrackRequest(ws, { request_id: item.id, song: { artist: item.artist, title: item.title } });
+  }
+
+  // ── archive: past show playlists, playable on demand ────────────────────
+  // Only files inside show playlists can be played, never the whole library.
+  let archive = [], archiveAt = 0;
+  let playable = new Set();
+  const ARCHIVE_HIDE = new Set([7]); // playlist ids never shown: 7 = the lucas hour (test show)
+  const showKey = name => name.toLowerCase().replace(/\s+/g, ' ').trim();
+  async function getArchive() {
+    if (archiveAt && Date.now() - archiveAt < 10 * 60 * 1000) return archive;
+    const lists = await az(`/api/station/${STATION_SHORTCODE}/playlists`, { key: true });
+    const today = new Date().toISOString().slice(0, 10);
+    const shows = (Array.isArray(lists) ? lists : []).filter(p => !ARCHIVE_HIDE.has(p.id) &&
+      p.name !== 'default' && p.num_songs > 0 && (p.schedule_items || []).some(s => s.start_date && s.start_date <= today));
+    const all = await Promise.all(shows.map(async p => {
+      const files = await az(`/api/station/${STATION_SHORTCODE}/files/list?searchPhrase=${encodeURIComponent('playlist:' + p.short_name)}&rowCount=200`, { key: true }).catch(() => ({}));
+      // keep only files really in this playlist (a loose search can return the whole library), once each
+      const seen = new Set();
+      const rows = (Array.isArray(files) ? files : files.rows || []).filter(r => r.media?.id &&
+        (r.media.playlists || []).some(pl => pl.id === p.id) && !seen.has(r.media.id) && seen.add(r.media.id));
+      const dates = (p.schedule_items || []).map(s => s.start_date).filter(Boolean).sort();
+      return {
+        id: p.id,
+        name: p.name.replace(/\s+/g, ' ').trim(),
+        date: dates[dates.length - 1] || null,
+        length: rows.reduce((a, r) => a + (r.media.length || 0), 0),
+        // only ids and lengths: a show plays as one thing, its song list stays private
+        tracks: rows.map(r => ({ id: r.media.id, length: r.media.length }))
+      };
+    }));
+    // one entry per show name: the newest one wins
+    all.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const names = new Set();
+    archive = all.filter(s => s.tracks.length && !names.has(showKey(s.name)) && names.add(showKey(s.name)));
+    playable = new Set(archive.flatMap(s => s.tracks.map(t => String(t.id))));
+    archiveAt = Date.now();
+    return archive;
+  }
+  app.get('/api/fun/archive', async (req, res) => {
+    try { res.json(await getArchive()); } catch (e) { res.status(502).json({ error: 'archive unavailable' }); }
+  });
+  app.get('/api/fun/play/:id', async (req, res) => {
+    const id = String(req.params.id);
+    if (!/^\d+$/.test(id)) return res.status(404).end();
+    if (!archiveAt) await getArchive().catch(() => {});
+    if (!playable.has(id)) return res.status(404).end();
+    const up = https.get(`https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/file/${id}/play`, {
+      agent: httpsAgent,
+      headers: Object.assign({ 'X-API-Key': AZURACAST_API_KEY }, req.headers.range ? { Range: req.headers.range } : {})
+    }, r => {
+      const h = {};
+      ['content-type', 'content-length', 'content-range', 'accept-ranges'].forEach(k => { if (r.headers[k]) h[k] = r.headers[k]; });
+      res.writeHead(r.statusCode, h);
+      r.on('error', () => res.destroy());
+      r.pipe(res);
+    });
+    up.on('error', () => { if (!res.headersSent) res.status(502).end(); });
+    req.on('close', () => up.destroy());
+  });
+
+  // ── films: a hand-kept list ───────────────────────────────────────────
+  app.get('/api/fun/films', (req, res) => res.json(readJson('films.json', [])));
+
+  // socket messages this module answers; returns true when it took the message
+  return {
+    handle(ws, data) {
+      switch (data.type) {
+        case 'heart': onHeart(ws); return true;
+        case 'hearts_get': onHeartsGet(ws); return true;
+        case 'doodle_erase': onDoodleErase(ws, data); return true;
+        case 'cursor': onCursor(ws, data); return true;
+        case 'note_post': onNote(ws, data); return true;
+        case 'note_delete': onNoteDelete(ws, data); return true;
+        case 'stroke': onStroke(ws, data); return true;
+        case 'doodle_clear': onDoodleClear(ws); return true;
+        case 'crate_request': onCrateRequest(ws, data); return true;
+        default: return false;
+      }
+    }
+  };
+}
+
+module.exports = { createFun };

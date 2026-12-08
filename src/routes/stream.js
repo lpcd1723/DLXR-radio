@@ -184,7 +184,9 @@ function registerStreamRoutes(app, options) {
             title: json?.now_playing?.song?.title || json?.now_playing?.song?.text || 'IADT Radio Stream',
             artist: json?.now_playing?.song?.artist || 'IADT Radio',
             show: json?.live?.is_live ? (json.live.streamer_name || 'LIVE') : 'AUTODJ 24/7',
-            listeners: realOnlineCount
+            listeners: realOnlineCount,
+            id: json?.now_playing?.song?.id || '', // hearts count per song
+            art: json?.now_playing?.song?.art || ''
           };
 
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
