@@ -1474,6 +1474,369 @@ html[data-skin="LIGHT"] .chat-dj-badge {
 }
 
 
+/* ─── ABOUT: lead line + get involved ─────────────────────── */
+
+.about-lead { margin: 0 0 4px; font-size: 13px; font-weight: 700; }
+.about-contact { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.about-contact .about-v { margin: 0; line-height: 1.45; }
+.about-mail { font-size: 13px; font-weight: 700; color: var(--text); text-decoration: none; align-self: flex-start; }
+.about-mail::before { content: '[ '; opacity: 0.5; }
+.about-mail::after { content: ' ]'; opacity: 0.5; }
+.about-mail:hover::before, .about-mail:hover::after { opacity: 1; }
+
+/* ─── HEART on the player, and the hearts that float up ───── */
+
+.heart-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+  min-width: 32px;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.heart-btn:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+.ico-heart { width: 24px; height: 24px; }
+.heart-btn.is-on .ico-heart path { fill: currentColor; }
+.heart-btn.is-pop .ico-heart { animation: heart-pop 0.32s ease-out; }
+@keyframes heart-pop { 40% { transform: scale(1.3); } 100% { transform: scale(1); } }
+.heart-count { font-size: 9px; letter-spacing: 0.08em; color: var(--text-dim); font-variant-numeric: tabular-nums; min-height: 11px; }
+
+/* one canvas for every floating heart: drawn lines that boil, rise and burst (fun.js) */
+.heart-sky { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3000; }
+
+/* ─── FUN WINDOW: rooms, then one room at a time ─────────── */
+
+/* a room you step into: big, right of the player */
+#win-fun {
+  top: 112px;
+  left: clamp(20px, calc(100vw - 984px), 556px);
+  width: min(960px, calc(100vw - 40px));
+  height: calc(100vh - 150px);
+  min-height: min(420px, calc(100vh - 20px));
+}
+/* back to all rooms: a real button, same family as SOUND ON/OFF */
+.fun-back {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 6px 12px;
+  background: none;
+  border: 1px solid var(--ink-35);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+}
+.fun-back:hover { border-color: var(--text); }
+.fun-back:focus-visible { outline: 1px solid var(--text); outline-offset: 2px; }
+.fun-home {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: var(--font);
+  cursor: pointer;
+}
+.fun-home.is-in { cursor: pointer; color: var(--ink-60); }
+.fun-home.is-in:hover { color: var(--text); }
+#fun-fact { margin-left: -4px; }
+
+.fun-body { flex: 1; min-height: 0; overflow: hidden; gap: 14px; padding-bottom: 4px; container: fun / size; }
+
+.fun-rooms {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: clamp(6px, 5cqh, 28px) 6px;
+  width: 100%;
+  max-width: 720px;
+  margin: auto;
+  padding: clamp(0px, 4cqh, 24px) 0;
+}
+.fun-rooms button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(4px, 1.5cqh, 8px);
+  padding: clamp(2px, 2cqh, 12px) 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: var(--font);
+  cursor: pointer;
+}
+.fun-room-ico { width: clamp(24px, min(9cqi, 14cqh), 76px); height: clamp(24px, min(9cqi, 14cqh), 76px); }
+.fun-room-name { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: var(--ink-60); white-space: nowrap; }
+.fun-room-name::before { content: '[ '; opacity: 0; }
+.fun-room-name::after { content: ' ]'; opacity: 0; }
+.fun-rooms button:hover .fun-room-name,
+.fun-rooms button:focus-visible .fun-room-name { color: var(--text); }
+.fun-rooms button:hover .fun-room-name::before,
+.fun-rooms button:hover .fun-room-name::after { opacity: 1; }
+.fun-rooms button:focus-visible { outline: none; }
+
+.fun-room { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+.fun-room[data-room="archive"],
+.fun-room[data-room="films"],
+.fun-room[data-room="suggest"],
+.fun-room[data-room="loved"] { width: 100%; max-width: 680px; }
+/* the list part of a room scrolls; whatever sits around it stays put */
+.note-list, .archive-list, .film-list, .loved-list, .suggest-mine { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.suggest-form { flex-shrink: 0; }
+.fun-room[data-room="crates"] { flex: 1; min-height: 0; width: 100%; max-width: 900px; margin: 0 auto; }
+.fun-empty { font-size: 12px; color: var(--ink-45); list-style: none; }
+
+/* [ PICKED ] radio/checkbox, same as the bug categories */
+.fun-pick { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; }
+.fun-pick input { position: absolute; opacity: 0; pointer-events: none; }
+.fun-pick span { color: var(--ink-60); cursor: pointer; white-space: nowrap; }
+.fun-pick input:checked + span { color: var(--text); }
+.fun-pick input:checked + span::before { content: '[ '; }
+.fun-pick input:checked + span::after { content: ' ]'; }
+.fun-pick input:focus-visible + span { outline: 1px solid var(--text); outline-offset: 2px; }
+
+.fun-text-btn {
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--ink-60);
+  font-family: var(--font);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+}
+.fun-text-btn:hover { color: var(--text); }
+
+/* DOODLE */
+.fun-room[data-room="doodle"] { flex: 1; min-height: 0; }
+.doodle-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+/* tools are drawn icons; the one in your hand sits in corner ticks */
+.doodle-picks { display: flex; gap: 6px; }
+.doodle-tool { position: relative; display: grid; place-items: center; width: 40px; height: 40px; color: var(--ink-45); cursor: pointer; --tick: 8px; --tick-out: 0px; }
+.doodle-tool input { position: absolute; opacity: 0; pointer-events: none; }
+.doodle-tool .ico { width: 26px; height: 26px; }
+.doodle-tool:hover { color: var(--text); }
+.doodle-tool:has(input:checked) { color: var(--text); }
+.doodle-tool:has(input:checked)::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: var(--text);
+  -webkit-mask:
+    url(/assets/v5/corner-tl.svg) left top / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-tr.svg) right top / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-bl.svg) left bottom / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-br.svg) right bottom / var(--tick) var(--tick) no-repeat;
+  mask:
+    url(/assets/v5/corner-tl.svg) left top / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-tr.svg) right top / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-bl.svg) left bottom / var(--tick) var(--tick) no-repeat,
+    url(/assets/v5/corner-br.svg) right bottom / var(--tick) var(--tick) no-repeat;
+}
+.doodle-tool:has(input:focus-visible) { outline: 1px solid var(--text); outline-offset: 2px; }
+/* a window onto one big shared board; the map in the corner shows where you are */
+.doodle-frame { position: relative; flex: 1; min-height: 80px; background: var(--ink-04); border: 1px solid var(--ink-18); overflow: hidden; }
+.doodle-wall { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.fun-room[data-room="doodle"]:has(input[value="move"]:checked) .doodle-wall { cursor: grab; }
+.doodle-map {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 150px;
+  height: 100px;
+  background: var(--bg);
+  border: 1px solid var(--ink-35);
+  cursor: pointer;
+  touch-action: none;
+}
+.doodle-hint { margin: 0; }
+
+/* BIG WALL: the wall takes the whole screen */
+/* other people's pens on the wall, in their chat colour */
+.doodle-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  pointer-events: none;
+  color: var(--text);
+  transition: transform 0.09s linear;
+  will-change: transform;
+}
+.doodle-cursor svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linejoin: round; }
+.doodle-cursor span { margin-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; white-space: nowrap; }
+.doodle-cursor.is-drawing svg { fill: currentColor; }
+
+body.wall-big .fun-room[data-room="doodle"] {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  padding: 20px clamp(16px, 3vw, 32px) 24px;
+  background: var(--bg);
+}
+
+/* NOTES: a pinboard of slips in corner ticks; the first one is blank and yours to write on */
+.suggest-form .drawn-line { width: 100%; }
+.note-input,
+.fun-input {
+  display: block;
+  width: 100%;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.note-input::placeholder,
+.fun-input::placeholder { color: var(--ink-45); }
+.note-list,
+.suggest-list,
+.archive-list,
+.film-list,
+.loved-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.note-list { display: block; columns: 200px; column-gap: 26px; padding: 10px 4px 0; }
+.note {
+  position: relative;
+  break-inside: avoid;
+  margin: 0 0 26px;
+  padding: 12px 12px 10px;
+  --tick: 8px;
+  --tick-out: 0px;
+}
+.note-new { --tick: 14px; padding: 14px; }
+.note-new .note-input { font-size: 15px; font-weight: 700; line-height: 1.45; }
+.note-new .note-input::placeholder { color: var(--ink-35); }
+.note-new .note-head { margin-top: 6px; }
+.note-new .fun-pick { font-size: 10px; }
+.note-pin { margin-left: auto; color: var(--text); font-weight: 800; }
+.note-new .form-status { margin-top: 8px; font-size: 11px; }
+.note-user.is-anon { color: var(--ink-45); }
+.note-head { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; font-size: 11px; }
+.note-user { font-weight: 700; }
+.note-time { color: var(--ink-45); }
+.note-del { margin-left: auto; }
+.note-text { margin: 0; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-song { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: var(--ink-60); min-width: 0; }
+.note-song img { width: 24px; height: 24px; object-fit: cover; flex-shrink: 0; }
+.note-song span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* CRATES: sleeves stand in a crate; the front one tips toward you when you flip */
+.crate {
+  position: relative;
+  flex: 1;
+  min-height: 60px;
+  perspective: 760px;
+  perspective-origin: 50% 0%;
+  outline: none;
+  user-select: none;
+}
+.sleeve {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  width: var(--sleeve, 300px);
+  height: var(--sleeve, 300px);
+  margin-left: calc(var(--sleeve, 300px) / -2);
+  background: var(--panel);
+  outline: 1px solid var(--ink-18);
+  transform-origin: 50% 100%;
+  transition: transform 0.34s cubic-bezier(.2, .7, .3, 1), opacity 0.28s ease, translate 0.3s ease;
+  cursor: pointer;
+}
+.sleeve.is-pulled { translate: 0 -38px; }
+.sleeve-art { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.sleeve-boombox { width: 100%; height: 100%; }
+.crate:focus-visible .sleeve.is-front { outline-color: var(--text); }
+.crate-pulled { display: flex; flex-direction: column; gap: 4px; min-height: 52px; }
+.crate-title { font-size: 18px; font-weight: 800; }
+.crate-artist { font-size: 12px; }
+.crate-album { font-size: 10px; color: var(--text-dim); }
+.crate-actions { display: flex; align-items: center; gap: 16px; }
+
+/* GAMES: under construction for now */
+.fun-room[data-room="games"] { flex: 1; justify-content: center; }
+.fun-soon { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
+.fun-soon-ico { width: clamp(56px, 12cqi, 96px); height: clamp(56px, 12cqi, 96px); }
+.fun-soon-title { font-size: 13px; font-weight: 800; letter-spacing: 0.16em; }
+
+/* ARCHIVE */
+.archive-list { gap: 14px; }
+.archive-head,
+.film-item {
+  display: flex;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text);
+  font-family: var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.archive-head,
+.film-item { flex-direction: column; gap: 3px; }
+.archive-name,
+.film-title { font-size: 13px; font-weight: 700; }
+.archive-head.is-playing .archive-name::before { content: '> '; }
+.side-player { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--ink-18); }
+.side-now { flex-basis: 100%; font-size: 11px; color: var(--ink-75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-player .progress-track { flex: 1; }
+
+/* FILMS */
+.film-screen { flex-shrink: 0; aspect-ratio: 16 / 9; max-height: 60cqh; background: #000; }
+.film-screen video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.film-list { gap: 14px; }
+
+/* SUGGEST */
+.suggest-form { display: flex; flex-direction: column; gap: 6px; }
+.suggest-form .drawn-field { padding-bottom: 9px; margin-bottom: 6px; }
+.suggest-mine { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.suggest-list { gap: 8px; font-size: 12px; }
+.suggest-list li { display: flex; justify-content: space-between; gap: 12px; }
+.suggest-list li span:first-child { flex: 1; }
+
+/* LOVED */
+.loved-list { gap: 10px; counter-reset: loved; }
+.loved-list li:not(.fun-empty) { display: flex; align-items: center; gap: 12px; font-size: 13px; counter-increment: loved; }
+.loved-list li:not(.fun-empty)::before { content: counter(loved); width: 18px; font-size: 11px; font-weight: 700; color: var(--ink-45); }
+.loved-song { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* short window: drop the extras before anything gets squashed */
+@container fun (max-height: 360px) {
+  .doodle-hint, .crate-album { display: none; }
+  .crate-title { font-size: 15px; }
+}
+@container fun (max-width: 520px) {
+  .fun-rooms { gap: 18px 4px; padding-top: 8px; }
+  .fun-room-name { font-size: 10px; letter-spacing: 0.08em; }
+}
+@container fun (min-width: 1100px) {
+  .fun-rooms { max-width: 960px; }
+}
+
+@media (max-width: 768px) {
+  .fun-rooms { margin: 0; }
+  .doodle-map { width: 105px; height: 70px; }
+  /* LISTEN page: the heart sits at the right of the title */
+  .heart-btn { order: 2; align-self: flex-end; margin-top: -58px; height: 46px; justify-content: center; }
+  .track-info { padding-right: 46px; }
+  body[data-page]:not([data-page="listen"]) .heart-btn { order: 0; align-self: auto; margin-top: 0; height: auto; min-width: 36px; }
+  body[data-page]:not([data-page="listen"]) .track-info { padding-right: 0; }
+  body[data-page]:not([data-page="listen"]) .heart-count { display: none; }
+}
+
 /* Show video (opening night): plays in the VIDEO window, or fullscreen in venue mode (?venue) */
 .show-video { display: none; width: 100%; height: 100%; object-fit: contain; background: #000; }
 .show-video.on { display: block; }

@@ -104,10 +104,10 @@ setTimeout(async () => {
   console.log('Verifying received messages:');
   const msg1 = ws1Received.find(m => m.type === 'message' && m.message?.text === 'Live on air right now!');
   const msg2 = ws2Received.find(m => m.type === 'message' && m.message?.text === 'Track ID is unreal 🔥');
-  const msgNp = ws1Received.find(m => m.type === 'message' && m.message?.user === 'BOT // RADIO');
+  const msgNp = ws1Received.find(m => m.type === 'message' && m.message?.user === 'CHATGBB');
   const djAuthSuccess = ws1Received.find(m => m.type === 'auth_success');
   const djMsg = ws2Received.find(m => m.type === 'message' && m.message?.text === 'Top dawg announcement: lock in!' && m.message?.isDJ === true && m.message?.badge === 'TOP DAWG');
-  const adminHelp = ws1Received.find(m => m.type === 'message' && m.message?.text && m.message.text.includes('Admin Commands:'));
+  const adminHelp = ws1Received.find(m => m.type === 'message' && m.message?.text && m.message.text.includes('Admin:'));
   const muteConfirm = ws1Received.find(m => m.type === 'message' && m.message?.text && m.message.text.includes('Muted @listener_99'));
   const muteBlocked = ws2Received.find(m => m.type === 'error' && m.message && m.message.includes('currently muted'));
   const chatCleared = ws2Received.find(m => m.type === 'chat_cleared');

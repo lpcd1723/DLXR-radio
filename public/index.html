@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/style.css?v=20261127l">
+  <link rel="stylesheet" href="/style.css?v=20261208b">
   
   <!-- Favicons and Touch Icons -->
   <link rel="icon" type="image/png" sizes="128x128" href="/assets/favicon-128x128.png?v=5">
@@ -67,6 +67,9 @@
       <button id="startup-btn" class="startup-btn ticked" type="button">START RADIO</button>
     </div>
   </div>
+  <!-- hearts float up from here when anyone taps one -->
+  <canvas class="heart-sky" id="heart-sky" aria-hidden="true"></canvas>
+
   <!-- the START RADIO ticks fly to the player's corners -->
   <div class="fly-ticks" id="fly-ticks" aria-hidden="true"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i></div>
 
@@ -79,6 +82,7 @@
       <button class="nav-btn" data-nav="SHOWS" id="nav-shows">SHOWS</button>
       <button class="nav-btn" data-nav="CHAT" id="nav-chat">CHAT<span class="nav-badge hidden" id="chat-badge">0</span></button>
       <button class="nav-btn" data-nav="VIDEO" id="nav-video">VIDEO</button>
+      <button class="nav-btn" data-nav="FUN" id="nav-fun">FUN</button>
     </nav>
 
     <div class="top-right">
@@ -99,10 +103,24 @@
       <button class="win-close" type="button" aria-label="Close"><span class="ico ico-close" data-draw="close"></span></button>
     </div>
     <div class="win-body about-body">
+      <p class="about-lead">the official internet radio of IADT</p>
       <div class="about-row"><span class="about-k">[SPACE], [CLICK]</span><span class="about-v">next visualiser preset</span></div>
-      <div class="about-row"><span class="about-k">[F]</span><span class="about-v">immerse yourself</span></div>
-      <div class="about-row"><span class="about-k">/help</span><span class="about-v">in chat for a surprise</span></div>
-      <p class="win-note">the full about page is on its way.</p>
+      <div class="about-row"><span class="about-k">[F]</span><span class="about-v">full screen</span></div>
+      <div class="about-row"><span class="about-k">/help</span><span class="about-v">type in chat for help</span></div>
+      <div class="about-contact">
+        <span class="win-label">GET INVOLVED</span>
+        <p class="about-v">make music? have an idea for a show? or just wanna chat? get in touch!</p>
+        <a class="about-mail" href="mailto:iadtradio@gmail.com">iadtradio@gmail.com</a>
+      </div>
+      <div class="about-contact">
+        <span class="win-label">HOUSE RULES</span>
+        <p class="about-v">no hate speech. please have respect and stuff </p>
+      </div>
+      <div>
+        <span class="win-label">OTHER RADIOS</span>
+        <p class="about-v">shout out to big inspirations <a href="https://radio.kwsx.online" target="_blank" rel="noopener noreferrer">KWSX</a> and <a href="https://one.radio" target="_blank" rel="noopener noreferrer">ONE RADIO</a></p>
+        <p class="about-v">check them out ^-^</p>
+      </div>
     </div>
   </div>
 
@@ -166,7 +184,7 @@
             <span class="drawn-line" data-draw="underline-90" data-still></span>
           </span>
           <div class="chat-color-popover hidden" id="chat-color-popover">
-            <div class="color-popover-title">// HANDLE COLOR</div>
+            <div class="color-popover-title">HANDLE COLOR</div>
             <div class="color-swatches" id="color-swatches"></div>
           </div>
         </div>
@@ -216,6 +234,134 @@
     </div>
   </div>
 
+
+  <!-- ─── FLOATING WINDOW: FUN ──────────────────────────────────── -->
+  <div class="float-win win m-page hidden" id="win-fun" data-page="fun">
+    <div class="float-bar win-head">
+      <button class="fun-back hidden" id="fun-back" type="button" aria-label="Back to all rooms">← BACK</button>
+      <span class="ico win-ico" data-draw="icon-fun"></span>
+      <button class="win-title fun-home" id="fun-home" type="button">FUN</button>
+      <span class="win-fact" id="fun-fact"></span>
+      <span class="win-spacer"></span>
+      <button class="float-close win-close" id="close-win-fun" type="button" aria-label="Close"><span class="ico ico-close" data-draw="close"></span></button>
+    </div>
+    <div class="float-body win-body fun-body" id="fun-body">
+
+      <nav class="fun-rooms" id="fun-rooms" aria-label="Fun">
+        <button type="button" data-room="doodle"><span class="ico fun-room-ico" data-draw="icon-doodle"></span><span class="fun-room-name">DOODLE</span></button>
+        <button type="button" data-room="notes"><span class="ico fun-room-ico" data-draw="icon-notes"></span><span class="fun-room-name">NOTES</span></button>
+        <button type="button" data-room="crates"><span class="ico fun-room-ico" data-draw="icon-crates"></span><span class="fun-room-name">CRATES</span></button>
+        <button type="button" data-room="games"><span class="ico fun-room-ico" data-draw="icon-games"></span><span class="fun-room-name">GAMES</span></button>
+        <button type="button" data-room="archive"><span class="ico fun-room-ico" data-draw="icon-archive"></span><span class="fun-room-name">ARCHIVE</span></button>
+        <button type="button" data-room="films"><span class="ico fun-room-ico" data-draw="icon-films"></span><span class="fun-room-name">FILMS</span></button>
+        <button type="button" data-room="suggest"><span class="ico fun-room-ico" data-draw="icon-suggest"></span><span class="fun-room-name">SUGGEST</span></button>
+        <button type="button" data-room="loved"><span class="ico fun-room-ico" data-draw="icon-loved"></span><span class="fun-room-name">LOVED</span></button>
+      </nav>
+
+      <!-- DOODLE: one shared wall, everyone draws on it live -->
+      <section class="fun-room hidden" data-room="doodle">
+        <div class="doodle-tools">
+          <div class="doodle-picks" role="radiogroup" aria-label="Tool">
+            <label class="doodle-tool" title="Pen"><input type="radio" name="doodle-pen" value="1" checked aria-label="Pen"><span class="ico" data-draw="tool-pen"></span></label>
+            <label class="doodle-tool" title="Marker"><input type="radio" name="doodle-pen" value="2" aria-label="Marker"><span class="ico" data-draw="tool-marker"></span></label>
+            <label class="doodle-tool" title="Eraser"><input type="radio" name="doodle-pen" value="erase" aria-label="Eraser"><span class="ico" data-draw="tool-erase"></span></label>
+            <label class="doodle-tool" title="Move around"><input type="radio" name="doodle-pen" value="move" aria-label="Move around"><span class="ico" data-draw="tool-move"></span></label>
+          </div>
+          <span class="win-spacer"></span>
+          <button class="fun-text-btn" id="doodle-clear" type="button">CLEAR WALL</button>
+          <button class="fun-text-btn" id="doodle-big" type="button">BIG WALL</button>
+        </div>
+        <div class="doodle-frame" id="doodle-frame">
+          <canvas class="doodle-wall" id="doodle-wall"></canvas>
+          <canvas class="doodle-map" id="doodle-map" aria-label="Map of the whole wall: tap to jump there"></canvas>
+        </div>
+        <p class="win-note doodle-hint">scroll or pick the arrows and drag to explore the wall</p>
+      </section>
+
+      <!-- NOTES: short posts, pinned to a song if you like -->
+      <section class="fun-room hidden" data-room="notes">
+        <ul class="note-list" id="note-list">
+          <li class="note note-new ticked" id="note-new">
+            <form id="note-form" autocomplete="off">
+              <textarea class="note-input" id="note-input" rows="3" maxlength="280" placeholder="write something..." spellcheck="false" aria-label="Your note"></textarea>
+              <div class="note-song hidden" id="note-new-song"></div>
+              <div class="note-head">
+                <span class="note-user" id="note-new-user">you</span>
+                <label class="fun-pick"><input type="checkbox" id="note-with-song"><span>+ SONG</span></label>
+                <button class="fun-text-btn note-pin" type="submit">PIN IT</button>
+              </div>
+              <div class="form-status hidden" id="note-status"></div>
+            </form>
+          </li>
+        </ul>
+      </section>
+
+      <!-- CRATES: flip through records, pull one out, request it -->
+      <section class="fun-room hidden" data-room="crates">
+        <div class="crate" id="crate" tabindex="0"></div>
+        <div class="crate-pulled" id="crate-pulled">
+          <div class="crate-title" id="crate-title"></div>
+          <div class="crate-artist" id="crate-artist"></div>
+          <div class="crate-album" id="crate-album"></div>
+        </div>
+        <div class="crate-actions">
+          <span class="win-fact" id="crate-pos"></span>
+          <span class="win-spacer"></span>
+          <button class="fun-text-btn" id="crate-dig" type="button">NEW CRATE</button>
+          <button class="form-submit-btn" id="crate-request" type="button">REQUEST →</button>
+        </div>
+        <div class="form-status hidden" id="crate-status"></div>
+      </section>
+
+      <!-- GAMES: closed until launch day -->
+      <section class="fun-room hidden" data-room="games">
+        <div class="fun-soon">
+          <span class="ico fun-soon-ico" data-draw="icon-games"></span>
+          <span class="fun-soon-title">UNDER CONSTRUCTION</span>
+        </div>
+      </section>
+
+      <!-- ARCHIVE: past shows, on demand (the radio mutes while one plays) -->
+      <section class="fun-room hidden" data-room="archive">
+        <ul class="archive-list" id="archive-list"></ul>
+        <div class="side-player hidden" id="side-player">
+          <span class="side-now" id="side-now"></span>
+          <div class="progress-track"><div class="progress-fill" id="side-fill" style="width:0%"></div></div>
+          <button class="fun-text-btn" id="side-stop" type="button">BACK TO RADIO</button>
+        </div>
+      </section>
+
+      <!-- FILMS: student films -->
+      <section class="fun-room hidden" data-room="films">
+        <div class="film-screen hidden" id="film-screen"><video id="film-video" playsinline controls></video></div>
+        <ul class="film-list" id="film-list"></ul>
+      </section>
+
+      <!-- SUGGEST: songs for the rotation -->
+      <section class="fun-room hidden" data-room="suggest">
+        <form class="suggest-form" id="suggest-form" autocomplete="off">
+          <label class="win-label" for="sg-artist">ARTIST</label>
+          <span class="drawn-field"><input class="fun-input" id="sg-artist" maxlength="80" spellcheck="false"><span class="drawn-line" data-draw="underline-280" data-still></span></span>
+          <label class="win-label" for="sg-title">SONG</label>
+          <span class="drawn-field"><input class="fun-input" id="sg-title" maxlength="120" spellcheck="false"><span class="drawn-line" data-draw="underline-280" data-still></span></span>
+          <label class="win-label" for="sg-link">LINK (optional)</label>
+          <span class="drawn-field"><input class="fun-input" id="sg-link" maxlength="300" spellcheck="false" placeholder="bandcamp, youtube, spotify..."><span class="drawn-line" data-draw="underline-280" data-still></span></span>
+          <div class="form-actions"><button class="form-submit-btn" type="submit">SEND →</button></div>
+          <div class="form-status hidden" id="suggest-status"></div>
+        </form>
+        <div class="suggest-mine hidden" id="suggest-mine">
+          <span class="win-label">YOU SENT</span>
+          <ul class="suggest-list" id="suggest-list"></ul>
+        </div>
+      </section>
+
+      <!-- LOVED: the week's most-hearted songs, one heart per person per song -->
+      <section class="fun-room hidden" data-room="loved">
+        <ol class="loved-list" id="loved-list"></ol>
+      </section>
+    </div>
+  </div>
+
   <!-- ─── PLAYER v5 (BOTTOM-LEFT) ───────────────────────────────── -->
   <div class="player-widget sound-off" id="player-widget">
     <div class="player-head">
@@ -235,6 +381,10 @@
         <div class="track-artist" id="track-artist-val">IADT Radio</div>
         <div class="track-before" id="track-before-val"></div>
       </div>
+      <button class="heart-btn" id="heart-btn" type="button" aria-label="Heart this song" title="Heart this song">
+        <span class="ico ico-heart" data-draw="heart"></span>
+        <span class="heart-count" id="heart-count"></span>
+      </button>
     </div>
 
     <div class="progress-row">
@@ -257,9 +407,11 @@
     <button type="button" data-tab="shows">SHOWS</button>
     <button type="button" data-tab="chat">CHAT</button>
     <button type="button" data-tab="video">VIDEO</button>
+    <button type="button" data-tab="fun">FUN</button>
   </nav>
 
-  <script src="/app.js?v=20261127l"></script>
-  <script src="/hand-icons.js?v=20261127l"></script>
+  <script src="/app.js?v=20261208b"></script>
+  <script src="/hand-icons.js?v=20261208b"></script>
+  <script src="/fun.js?v=20261208b"></script>
 </body>
 </html>

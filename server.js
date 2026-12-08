@@ -7,6 +7,7 @@ const fs = require('fs');
 // Core service modules
 const { registerStreamRoutes } = require('./src/routes/stream');
 const { createChatServer } = require('./src/chat/chat-server');
+const { createFun } = require('./src/fun/fun-server');
 
 // Optional modular microservices (can be gitignored / toggled independently)
 let registerAdminRoutes = null;
@@ -123,6 +124,10 @@ registerStreamRoutes(app, {
   DATA_DIR,
   wss: chatService.wss
 });
+
+// FUN window: hearts, notes, doodle wall, crates, archive, films, suggestions
+const fun = createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACAST_API_KEY, DATA_DIR, chat: chatService });
+chatService.setExtraHandler(fun.handle);
 
 // Bug report endpoint (public listener feedback)
 // Public, so capped: 5 reports per IP per hour, short fields, and the log file

@@ -1,5 +1,6 @@
 const https = require('https');
 const { WebSocketServer, WebSocket } = require('ws');
+const { hasSlur, SLUR_REPLY } = require('../moderation');
 
 const HANDLE_COLORS = [
   '#6DA871', // sage green
@@ -49,6 +50,7 @@ function createChatServer(options) {
   const mutedSessions = new Map();
   const sessionRequestCooldowns = new Map();
   const REQUEST_COOLDOWN_MS = 60 * 1000; // 60s per individual session
+  let extraHandler = null; // set by the FUN module: (ws, data) => handled?
 
   function isMuted(sessionId, handle) {
     const now = Date.now();
@@ -63,10 +65,11 @@ function createChatServer(options) {
     return false;
   }
 
-  function broadcast(data) {
+  // except: one socket to skip (the sender already drew its own heart/stroke)
+  function broadcast(data, except = null) {
     const payload = typeof data === 'string' ? data : JSON.stringify(data);
     for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
+      if (client !== except && client.readyState === WebSocket.OPEN) {
         client.send(payload);
       }
     }
@@ -144,7 +147,7 @@ function createChatServer(options) {
         type: 'message',
         message: {
           id: `bot_${Date.now()}`,
-          user: 'BOT // RADIO',
+          user: 'CHATGBB',
           userColor: '#00cc55',
           text: `[!] Please wait ${cooldownCheck.remainingSec}s before requesting another track.`,
           timestamp: new Date().toISOString()
@@ -154,7 +157,7 @@ function createChatServer(options) {
     }
 
     const reqId = trackItem.request_id;
-    const trackName = `${trackItem.song?.artist || 'Unknown'} — ${trackItem.song?.title || 'Unknown'}`;
+    const trackName = `${trackItem.song?.title || 'Unknown'} by ${trackItem.song?.artist || 'Unknown'}`;
     const postUrl = `https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/request/${reqId}`;
     const virtualIp = getVirtualIp(sessionId, ws.clientIp);
 
@@ -188,7 +191,7 @@ function createChatServer(options) {
           type: 'message',
           message: {
             id: `bot_${Date.now()}`,
-            user: 'BOT // RADIO',
+            user: 'CHATGBB',
             userColor: '#00cc55',
             text: `[!] Could not queue "${trackName}": ${postRes.message || 'Request limit reached'}`,
             timestamp: new Date().toISOString()
@@ -201,9 +204,9 @@ function createChatServer(options) {
 
       const announceMsg = {
         id: `bot_${Date.now()}`,
-        user: 'BOT // RADIO',
+        user: 'CHATGBB',
         userColor: '#00cc55',
-        text: `🎵 Request Queued: ${trackName} (AutoDJ will play this soon).`,
+        text: `Request queued: ${trackName}. AutoDJ plays it soon.`,
         timestamp: new Date().toISOString()
       };
       chatHistory.push(announceMsg);
@@ -218,7 +221,7 @@ function createChatServer(options) {
         type: 'message',
         message: {
           id: `bot_${Date.now()}`,
-          user: 'BOT // RADIO',
+          user: 'CHATGBB',
           userColor: '#00cc55',
           text: `[!] Error submitting request: ${err.message}`,
           timestamp: new Date().toISOString()
@@ -249,7 +252,7 @@ function createChatServer(options) {
           type: 'message',
           message: {
             id: `bot_${Date.now()}`,
-            user: 'BOT // RADIO',
+            user: 'CHATGBB',
             userColor: '#00cc55',
             text: `[!] Song requests are currently unavailable on this station.`,
             timestamp: new Date().toISOString()
@@ -269,7 +272,7 @@ function createChatServer(options) {
           type: 'message',
           message: {
             id: `bot_${Date.now()}`,
-            user: 'BOT // RADIO',
+            user: 'CHATGBB',
             userColor: '#00cc55',
             text: `No tracks matching "${query}" found in station library.`,
             timestamp: new Date().toISOString()
@@ -287,12 +290,12 @@ function createChatServer(options) {
       const topMatches = matches.slice(0, 5);
       ws.pendingRequests = topMatches;
 
-      const listStr = topMatches.map((m, idx) => `${idx + 1}. ${m.song?.artist || 'Unknown'} — ${m.song?.title || 'Unknown'}`).join('\n');
+      const listStr = topMatches.map((m, idx) => `${idx + 1}. ${m.song?.title || 'Unknown'} by ${m.song?.artist || 'Unknown'}`).join('\n');
       ws.send(JSON.stringify({
         type: 'message',
         message: {
           id: `bot_${Date.now()}`,
-          user: 'BOT // RADIO',
+          user: 'CHATGBB',
           userColor: '#00cc55',
           text: `Found multiple matches:\n${listStr}\nType /request 1 to /request ${topMatches.length} to queue.`,
           timestamp: new Date().toISOString()
@@ -303,7 +306,7 @@ function createChatServer(options) {
         type: 'message',
         message: {
           id: `bot_${Date.now()}`,
-          user: 'BOT // RADIO',
+          user: 'CHATGBB',
           userColor: '#00cc55',
           text: `[!] Failed to search library: ${err.message}`,
           timestamp: new Date().toISOString()
@@ -367,9 +370,9 @@ function createChatServer(options) {
               type: 'message',
               message: {
                 id: `bot_${Date.now()}`,
-                user: 'BOT // RADIO',
+                user: 'CHATGBB',
                 userColor: '#00cc55',
-                text: `✓ Verified as Admin / Broadcaster. Active badge: [${ws.badge}]. (Type /title <name> to customize your badge at any time).`,
+                text: `Verified as admin. Badge: [${ws.badge}]. /title <name> changes it.`,
                 timestamp: new Date().toISOString()
               }
             }));
@@ -383,9 +386,13 @@ function createChatServer(options) {
           return;
         }
 
-        if (data.sessionId) {
+        // first id wins: a connection can't swap ids to dodge a mute or heart a song twice
+        if (data.sessionId && !ws.sessionId) {
           ws.sessionId = String(data.sessionId).slice(0, 40);
         }
+
+        // FUN window messages (hearts, doodle strokes, notes, crate requests)
+        if (extraHandler && extraHandler(ws, data)) return;
 
         if (data.type === 'set_color') {
           const color = String(data.color || '').trim();
@@ -404,6 +411,10 @@ function createChatServer(options) {
         if (data.type === 'set_handle') {
           let newHandle = String(data.handle || '').trim().replace(/[^a-zA-Z0-9_\-\.]/g, '');
           if (!newHandle) return;
+          if (hasSlur(newHandle)) {
+            ws.send(JSON.stringify({ type: 'error', message: SLUR_REPLY }));
+            return;
+          }
           if (newHandle.length > 18) newHandle = newHandle.substring(0, 18);
           userHandle = newHandle;
           if (data.color && /^#[0-9a-fA-F]{6}$/.test(data.color)) {
@@ -443,7 +454,7 @@ function createChatServer(options) {
 
           if (data.handle) {
             let customHandle = String(data.handle).trim().replace(/[^a-zA-Z0-9_\-\.]/g, '');
-            if (customHandle && customHandle.length <= 18) {
+            if (customHandle && customHandle.length <= 18 && !hasSlur(customHandle)) {
               userHandle = customHandle;
               if (data.color && /^#[0-9a-fA-F]{6}$/.test(data.color)) {
                 userColor = data.color;
@@ -484,9 +495,9 @@ function createChatServer(options) {
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
-                    user: 'BOT // RADIO',
+                    user: 'CHATGBB',
                     userColor: '#00cc55',
-                    text: `✓ Verified as Admin / Broadcaster. Active badge: [${ws.badge}]. (Type /title <name> to customize your badge at any time).`,
+                    text: `Verified as admin. Badge: [${ws.badge}]. /title <name> changes it.`,
                     timestamp: new Date().toISOString()
                   }
                 }));
@@ -515,7 +526,7 @@ function createChatServer(options) {
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
-                    user: 'BOT // RADIO',
+                    user: 'CHATGBB',
                     userColor: '#00cc55',
                     text: `Active badge: [${ws.badge || 'ADMIN'}]. Type /title <name> to change it (e.g. /title TOP DAWG, /title HOST).`,
                     timestamp: new Date().toISOString()
@@ -532,9 +543,9 @@ function createChatServer(options) {
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
-                  text: `✓ Badge updated to: [${ws.badge}]`,
+                  text: `Badge is now [${ws.badge}]`,
                   timestamp: new Date().toISOString()
                 }
               }));
@@ -562,7 +573,7 @@ function createChatServer(options) {
                   id: `sys_${Date.now()}`,
                   user: 'SYSTEM',
                   userColor: '#ff2277',
-                  text: '⚠️ Chat history was cleared by an admin.',
+                  text: 'Chat was cleared by an admin.',
                   timestamp: new Date().toISOString()
                 }
               });
@@ -588,7 +599,7 @@ function createChatServer(options) {
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
-                    user: 'BOT // RADIO',
+                    user: 'CHATGBB',
                     userColor: '#00cc55',
                     text: 'Usage: /mute <handle> [minutes] (e.g. /mute troll 10)',
                     timestamp: new Date().toISOString()
@@ -607,7 +618,7 @@ function createChatServer(options) {
                     type: 'message',
                     message: {
                       id: `bot_${Date.now()}`,
-                      user: 'BOT // RADIO',
+                      user: 'CHATGBB',
                       userColor: '#ff2277',
                       text: `[!] You have been muted by an admin for ${minutes} minute(s).`,
                       timestamp: new Date().toISOString()
@@ -620,9 +631,9 @@ function createChatServer(options) {
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
-                  text: `✓ Muted @${targetHandle} for ${minutes} minute(s).`,
+                  text: `Muted @${targetHandle} for ${minutes} min.`,
                   timestamp: new Date().toISOString()
                 }
               }));
@@ -645,7 +656,7 @@ function createChatServer(options) {
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
-                    user: 'BOT // RADIO',
+                    user: 'CHATGBB',
                     userColor: '#00cc55',
                     text: 'Usage: /unmute <handle>',
                     timestamp: new Date().toISOString()
@@ -663,9 +674,9 @@ function createChatServer(options) {
                     type: 'message',
                     message: {
                       id: `bot_${Date.now()}`,
-                      user: 'BOT // RADIO',
+                      user: 'CHATGBB',
                       userColor: '#00cc55',
-                      text: '✓ Your chat mute has been lifted.',
+                      text: 'You can chat again.',
                       timestamp: new Date().toISOString()
                     }
                   }));
@@ -676,9 +687,9 @@ function createChatServer(options) {
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
-                  text: `✓ Unmuted @${targetHandle}.`,
+                  text: `Unmuted @${targetHandle}.`,
                   timestamp: new Date().toISOString()
                 }
               }));
@@ -692,7 +703,7 @@ function createChatServer(options) {
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
-                    user: 'BOT // RADIO',
+                    user: 'CHATGBB',
                     userColor: '#00cc55',
                     text: 'Usage: /request <song title or artist> (e.g. /request aphex twin)',
                     timestamp: new Date().toISOString()
@@ -718,13 +729,13 @@ function createChatServer(options) {
             if (cmd === 'np' || cmd === 'track' || cmd === 'song') {
               const np = global.latestNowPlaying;
               const npText = np 
-                ? `🎵 Now Playing: ${np.artist} — ${np.title} [${np.show}]`
-                : `🎵 Now Playing: IADT Radio Live Stream`;
+                ? `Now playing: ${np.title} by ${np.artist} [${np.show}]`
+                : `Now playing: IADT Radio live stream`;
               ws.send(JSON.stringify({
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
                   text: sanitizeMessage(npText),
                   timestamp: new Date().toISOString()
@@ -735,12 +746,12 @@ function createChatServer(options) {
 
             if (cmd === 'listeners' || cmd === 'stats') {
               const np = global.latestNowPlaying;
-              const statsText = `🎧 Station Listeners: ${np?.listeners ?? '1'} | Chat Online: ${wss.clients.size}`;
+              const statsText = `Listening: ${np?.listeners ?? '1'} · in chat: ${wss.clients.size}`;
               ws.send(JSON.stringify({
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
                   text: sanitizeMessage(statsText),
                   timestamp: new Date().toISOString()
@@ -750,15 +761,15 @@ function createChatServer(options) {
             }
 
             if (cmd === 'help' || cmd === 'adminhelp' || cmd === 'ahelp') {
-              let helpText = 'Commands:\n• /request <song> — Request a track from library\n• /np — Current song & show\n• /listeners — Active listener stats\n• /clear — Clear your chat window\n• /help — List commands';
+              let helpText = 'Commands:\n/request <song>  request a track\n/np  what is playing\n/listeners  who is tuned in\n/clear  clear your chat window\n/help  this list';
               if (ws.isDJ) {
-                helpText += '\n\nAdmin Commands:\n• /title <name> — Customize your badge title\n• /clearall — Wipe chat history for everyone\n• /mute <user> [mins] — Mute a disruptive listener\n• /unmute <user> — Unmute a listener';
+                helpText += '\n\nAdmin:\n/title <name>  change your badge\n/clearall  wipe chat for everyone\n/mute <user> [mins]  mute someone\n/unmute <user>  unmute them';
               }
               ws.send(JSON.stringify({
                 type: 'message',
                 message: {
                   id: `bot_${Date.now()}`,
-                  user: 'BOT // RADIO',
+                  user: 'CHATGBB',
                   userColor: '#00cc55',
                   text: sanitizeMessage(helpText),
                   timestamp: new Date().toISOString()
@@ -772,12 +783,18 @@ function createChatServer(options) {
               type: 'message',
               message: {
                 id: `bot_${Date.now()}`,
-                user: 'BOT // RADIO',
+                user: 'CHATGBB',
                 userColor: '#00cc55',
                 text: `Unrecognized command "/${cmd}". Type /help to see available commands.`,
                 timestamp: new Date().toISOString()
               }
             }));
+            return;
+          }
+
+          // slurs never reach the room (swearing is fine); the sender is told why
+          if (hasSlur(rawText)) {
+            ws.send(JSON.stringify({ type: 'error', message: SLUR_REPLY }));
             return;
           }
 
@@ -850,7 +867,10 @@ function createChatServer(options) {
     mutedSessions,
     broadcast,
     getOnlineRoster,
-    broadcastPresence
+    broadcastPresence,
+    isMuted,
+    submitTrackRequest,
+    setExtraHandler: fn => { extraHandler = fn; }
   };
 }
 

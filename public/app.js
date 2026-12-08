@@ -13,6 +13,7 @@
   let soundOn = true;   // SOUND ON/OFF only mutes: the stream and visualiser keep going
   let gainNode = null;
   let videoActive = false; // a show video is playing instead of the radio audio
+  let ducked = false;      // FUN is playing an archive show or a film: radio muted, stream keeps going
   let radioConnectT = null; // when this browser last (re)connected to /stream (show-video delay)
   // WebKit (Safari, iOS) plays a live stream straight from the <audio> element: the Web Audio
   // graph only ever gets silence, so a gain of 0 mutes nothing. We listen on a tap and, if the
@@ -36,6 +37,8 @@
   let visEnabled = true;
   let currentSkin = localStorage.getItem('dlxr_skin') || 'DARK';
   let highestZ = 70;
+  const bridgeListeners = {};
+  const bridgeEmit = (type, data) => (bridgeListeners[type] || []).forEach(fn => { try { fn(data); } catch (e) { console.warn('[fun]', e); } });
 
   // ─── DOM ELEMENTS ──────────────────────────────────────────────────────
   const canvas = document.getElementById('visualizer-canvas');
@@ -68,6 +71,7 @@
   const winVideo = document.getElementById('win-video');
   const winChat = document.getElementById('win-chat');
   const winBug = document.getElementById('win-bug');
+  const winFun = document.getElementById('win-fun');
   const closeWinVideo = document.getElementById('close-win-video');
   const closeWinChat = document.getElementById('close-win-chat');
   const closeWinBug = document.getElementById('close-win-bug');
@@ -457,10 +461,10 @@
 
   function applySoundOutput() {
     if (gainNode && audioContext && !graphDeaf) {
-      gainNode.gain.setTargetAtTime(soundOn && !videoActive ? 1 : 0, audioContext.currentTime, 0.04);
+      gainNode.gain.setTargetAtTime(soundOn && !videoActive && !ducked ? 1 : 0, audioContext.currentTime, 0.04);
       if (audio) audio.muted = false; // muting the element would also starve the visualiser
     } else if (audio) {
-      audio.muted = !soundOn || videoActive;
+      audio.muted = !soundOn || videoActive || ducked;
     }
     if (typeof syncVideoSound === 'function') syncVideoSound();
   }
@@ -875,6 +879,7 @@
       if (serverTime) clockOffsetMs = serverTime - (t0 + t1) / 2;
       const data = await res.json();
       syncShowVideo(data?.now_playing);
+      bridgeEmit('np', data);
 
       const song = data?.now_playing?.song;
       const station = data?.station;
@@ -992,6 +997,9 @@
       } else if (target === 'CHAT') {
         closeAllOverlays();
         toggleFloatingWindow('chat');
+      } else if (target === 'FUN') {
+        closeAllOverlays();
+        toggleFloatingWindow('fun');
       }
     });
   });
@@ -1028,11 +1036,12 @@
   }
 
   function openFloatingWindow(name) {
-    const win = name === 'video' ? winVideo : name === 'bug' ? winBug : winChat;
+    const win = { video: winVideo, bug: winBug, chat: winChat, fun: winFun }[name];
     if (!win) return;
     const navBtn = document.getElementById(`nav-${name}`);
     win.classList.remove('hidden');
     win.fitRatio?.();
+    win.fitScreen?.();
     bringToFront(win);
     if (navBtn) navBtn.classList.add('is-active');
     if (name === 'bug' && btnToggleBug) btnToggleBug.classList.add('is-active');
@@ -1049,7 +1058,7 @@
   }
 
   function closeFloatingWindow(name) {
-    const win = name === 'video' ? winVideo : name === 'bug' ? winBug : winChat;
+    const win = { video: winVideo, bug: winBug, chat: winChat, fun: winFun }[name];
     if (!win) return;
     const navBtn = document.getElementById(`nav-${name}`);
     win.classList.add('hidden');
@@ -1058,7 +1067,7 @@
   }
 
   function toggleFloatingWindow(name) {
-    const win = name === 'video' ? winVideo : name === 'bug' ? winBug : winChat;
+    const win = { video: winVideo, bug: winBug, chat: winChat, fun: winFun }[name];
     if (!win) return;
     if (win.classList.contains('hidden')) {
       openFloatingWindow(name);
@@ -1124,13 +1133,13 @@
         });
         const data = await res.json();
         if (bugStatusMsg) {
-          bugStatusMsg.textContent = data.message || '✓ Report submitted — thanks!';
+          bugStatusMsg.textContent = data.message || 'Report sent. Thanks!';
           bugStatusMsg.style.color = 'var(--accent)';
         }
         bugReportForm.reset();
       } catch (err) {
         if (bugStatusMsg) {
-          bugStatusMsg.textContent = '✗ Failed to send — try again later.';
+          bugStatusMsg.textContent = 'Could not send it. Try again in a bit.';
           bugStatusMsg.style.color = '#ff4444';
         }
       } finally {
@@ -1139,7 +1148,8 @@
     });
   }
 
-  function setupFloatingWindow(winEl, storageKey, minW = 320, minH = 340, ratioBox = null) {
+  // fluid: the window can fill the screen and keeps its share of it when the browser resizes (FUN)
+  function setupFloatingWindow(winEl, storageKey, minW = 320, minH = 340, ratioBox = null, fluid = false) {
     if (!winEl) return;
     const bar = winEl.querySelector('.float-bar');
     if (!bar) return;
@@ -1174,6 +1184,35 @@
     };
     if (box) window.addEventListener('resize', winEl.fitRatio);
 
+    function sizeRecord() {
+      const rec = { w: winEl.offsetWidth, h: winEl.offsetHeight };
+      if (fluid) {
+        rec.fw = winEl.dataset.fw = (rec.w / window.innerWidth).toFixed(3);
+        rec.fh = winEl.dataset.fh = (rec.h / window.innerHeight).toFixed(3);
+      }
+      return rec;
+    }
+    // when the browser window changes, a resized window keeps its share (fluid) and always stays on screen
+    function fitScreen() {
+      if (window.innerWidth <= 640 || box) return;
+      // on a small screen the minimum gives way, so the window never hangs off the edge
+      const mw = Math.min(minW, window.innerWidth - 20), mh = Math.min(minH, window.innerHeight - 20);
+      if (fluid && winEl.dataset.fw) {
+        winEl.style.width = `${Math.max(mw, winEl.dataset.fw * window.innerWidth)}px`;
+        winEl.style.height = `${Math.max(mh, winEl.dataset.fh * window.innerHeight)}px`;
+      }
+      if (fluid && !winEl.style.height && winEl.offsetHeight > window.innerHeight - 20) winEl.style.height = `${window.innerHeight - 20}px`;
+      if (winEl.style.width) winEl.style.width = `${Math.max(mw, Math.min(parseFloat(winEl.style.width), window.innerWidth - 20))}px`;
+      if (winEl.style.height) winEl.style.height = `${Math.max(mh, Math.min(parseFloat(winEl.style.height), window.innerHeight - 20))}px`;
+      if (!winEl.offsetWidth) return; // closed: checked again when it opens
+      if (winEl.style.left || winEl.offsetLeft + winEl.offsetWidth > window.innerWidth - 10)
+        winEl.style.left = `${Math.max(10, Math.min(winEl.offsetLeft, window.innerWidth - winEl.offsetWidth - 10))}px`;
+      if (winEl.style.top || winEl.offsetTop + winEl.offsetHeight > window.innerHeight - 10)
+        winEl.style.top = `${Math.max(10, Math.min(winEl.offsetTop, window.innerHeight - winEl.offsetHeight - 10))}px`;
+    }
+    window.addEventListener('resize', fitScreen);
+    winEl.fitScreen = fitScreen;
+
     function resizeBy(dx, dy) {
       if (box) {
         const { aspect, maxW } = ratioLimits();
@@ -1181,8 +1220,9 @@
         winEl.style.width = `${wantW}px`;
         return;
       }
-      const maxW = Math.min(800, window.innerWidth - winEl.offsetLeft - 10);
-      const maxH = Math.min(800, window.innerHeight - winEl.offsetTop - 10);
+      const cap = fluid ? Infinity : 800;
+      const maxW = Math.min(cap, window.innerWidth - winEl.offsetLeft - 10);
+      const maxH = Math.min(cap, window.innerHeight - winEl.offsetTop - 10);
       winEl.style.width = `${Math.max(minW, Math.min(maxW, initialWidth + dx))}px`;
       winEl.style.height = `${Math.max(minH, Math.min(maxH, initialHeight + dy))}px`;
     }
@@ -1191,7 +1231,11 @@
     if (storageKey && window.innerWidth > 640) {
       try {
         const saved = JSON.parse(localStorage.getItem(storageKey));
-        if (saved && saved.w && (box || saved.h)) {
+        if (fluid && saved && saved.fw) {
+          winEl.dataset.fw = saved.fw;
+          winEl.dataset.fh = saved.fh;
+          fitScreen();
+        } else if (saved && saved.w && (box || saved.h)) {
           winEl.style.width = `${Math.max(minW, Math.min(saved.w, window.innerWidth - 30))}px`;
           if (!box) winEl.style.height = `${Math.max(minH, Math.min(saved.h, window.innerHeight - 60))}px`;
         }
@@ -1270,10 +1314,7 @@
     window.addEventListener('mouseup', () => {
       if (isResizing && storageKey) {
         try {
-          localStorage.setItem(storageKey, JSON.stringify({
-            w: winEl.offsetWidth,
-            h: winEl.offsetHeight
-          }));
+          localStorage.setItem(storageKey, JSON.stringify(sizeRecord()));
         } catch (e) {}
       }
       isDragging = false;
@@ -1284,10 +1325,7 @@
     window.addEventListener('touchend', () => {
       if (isResizing && storageKey) {
         try {
-          localStorage.setItem(storageKey, JSON.stringify({
-            w: winEl.offsetWidth,
-            h: winEl.offsetHeight
-          }));
+          localStorage.setItem(storageKey, JSON.stringify(sizeRecord()));
         } catch (e) {}
       }
       isDragging = false;
@@ -1299,6 +1337,11 @@
   setupFloatingWindow(winVideo, 'dlxr_video_win_size', 320, 0, '.video-screen');
   setupFloatingWindow(winChat, 'dlxr_chat_win_size', 360, 230);
   setupFloatingWindow(winBug, 'dlxr_bug_win_size', 360, 300);
+  setupFloatingWindow(winFun, 'dlxr_fun_size_v3', 380, 420, null, true);
+  document.getElementById('close-win-fun')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeFloatingWindow('fun');
+  });
 
   // ─── 10. REAL-TIME CHAT ENGINE ───────────────────────────────────────────
   let chatSocket = null;
@@ -1577,6 +1620,7 @@
     chatSocket.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
+        bridgeEmit(data.type, data);
 
         if (data.type === 'pong') {
           return;
@@ -1952,7 +1996,7 @@
     });
     if (overlayAbout) overlayAbout.classList.toggle('hidden', p !== 'about');
     if (overlayShows) overlayShows.classList.toggle('hidden', p !== 'shows');
-    ['video', 'chat', 'bug'].forEach(n => (p === n ? openFloatingWindow(n) : closeFloatingWindow(n)));
+    ['video', 'chat', 'bug', 'fun'].forEach(n => (p === n ? openFloatingWindow(n) : closeFloatingWindow(n)));
   }
 
   tabButtons.forEach(b => b.addEventListener('click', (e) => {
@@ -1966,10 +2010,27 @@
     } else {
       delete document.body.dataset.page;
       closeAllOverlays();
-      ['video', 'chat', 'bug'].forEach(closeFloatingWindow);
+      ['video', 'chat', 'bug', 'fun'].forEach(closeFloatingWindow);
     }
   }
   mobileMq.addEventListener('change', applyLayoutMode);
+
+  // ─── 15. BRIDGE: fun.js talks to the radio through this ─────────────────────
+  window.DLXR = {
+    on(type, fn) { (bridgeListeners[type] ||= []).push(fn); },
+    send(obj) {
+      if (chatSocket && chatSocket.readyState === WebSocket.OPEN) {
+        chatSocket.send(JSON.stringify(Object.assign({ sessionId: chatSessionId }, obj)));
+        return true;
+      }
+      return false;
+    },
+    handle: () => chatMyHandle,
+    isAdmin: () => { try { return sessionStorage.getItem('dlxr_dj_verified') === '1'; } catch (e) { return false; } },
+    duck(on) { ducked = !!on; applySoundOutput(); },
+    openChat: () => (mobileMq.matches ? showPage('chat') : openFloatingWindow('chat')),
+    mobile: () => mobileMq.matches
+  };
 
   // ─── INITIALIZATION ON BOOT ──────────────────────────────────────────────
   if (mobileMq.matches) showPage('listen');
