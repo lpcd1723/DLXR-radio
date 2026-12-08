@@ -206,7 +206,7 @@ function createChatServer(options) {
         id: `bot_${Date.now()}`,
         user: 'CHATGBB',
         userColor: '#00cc55',
-        text: `Request queued: ${trackName}. AutoDJ plays it soon.`,
+        text: `Request queued: ${trackName}`,
         timestamp: new Date().toISOString()
       };
       chatHistory.push(announceMsg);

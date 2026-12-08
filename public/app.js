@@ -676,7 +676,7 @@
   }
   videoEl.addEventListener('loadedmetadata', fitVideoScreen);
 
-  function syncVideoSound() { videoEl.muted = !soundOn; }
+  function syncVideoSound() { videoEl.muted = !soundOn || ducked; }
 
   // iOS only lets a media element play with sound once a tap has played it. Play a silent clip in the
   // video element during the START tap, so the show video can start on its own later.
@@ -1062,6 +1062,7 @@
     if (!win) return;
     const navBtn = document.getElementById(`nav-${name}`);
     win.classList.add('hidden');
+    bridgeEmit('win_close', name);
     if (navBtn) navBtn.classList.remove('is-active');
     if (name === 'bug' && btnToggleBug) btnToggleBug.classList.remove('is-active');
   }

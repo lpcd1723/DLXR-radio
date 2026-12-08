@@ -68,6 +68,7 @@
   });
   R.on('auth_success', () => { showAdminBits(); askHeartCount(); });
   R.on('fun_refused', d => { if (room === 'notes') status($('note-status'), d.message); });
+  R.on('win_close', name => { if (name === 'fun') { stopFilm(); setBigWall(false); } });
 
   // ── HEARTS: drawn like the icons (boiling line), float up, then burst ────
   // Tap all you like; everyone sees every heart. Counts are admins-only.
@@ -186,9 +187,15 @@
     else { skyRunning = false; sctx.clearRect(0, 0, innerWidth, innerHeight); }
   }
 
+  const WEEK = 7 * 24 * 3600 * 1000;
   let songId = '';
-  const mine = new Set(store.get('dlxr_hearted', []));
-  function setHeartState() { heartBtn.classList.toggle('is-on', !!songId && mine.has(songId)); }
+  const rawMine = store.get('dlxr_hearted', {});
+  const mine = new Map(Array.isArray(rawMine) ? rawMine.map(id => [id, Date.now()]) : Object.entries(rawMine || {}));
+  function hasMyHeart(id) {
+    const t = mine.get(id);
+    return !!(t && Date.now() - t < WEEK);
+  }
+  function setHeartState() { heartBtn.classList.toggle('is-on', !!songId && hasMyHeart(songId)); }
   function askHeartCount() {
     heartCount.textContent = '';
     if (R.isAdmin()) R.send({ type: 'hearts_get' });
@@ -200,9 +207,10 @@
     heartBtn.classList.remove('is-pop');
     void heartBtn.offsetWidth;
     heartBtn.classList.add('is-pop');
-    if (songId && !mine.has(songId)) {
-      mine.add(songId);
-      store.set('dlxr_hearted', [...mine].slice(-500));
+    if (songId && !hasMyHeart(songId)) {
+      mine.set(songId, Date.now());
+      const fresh = [...mine.entries()].filter(([, t]) => Date.now() - t < WEEK).slice(-500);
+      store.set('dlxr_hearted', Object.fromEntries(fresh));
       setHeartState();
     }
   });
@@ -765,8 +773,8 @@
     R.duck(!!sideQueue.length);
   }
   film.addEventListener('play', () => { if (sideQueue.length) stopSide(); R.duck(true); });
-  film.addEventListener('pause', () => R.duck(false));
-  film.addEventListener('ended', () => R.duck(false));
+  film.addEventListener('pause', () => R.duck(!!sideQueue.length));
+  film.addEventListener('ended', () => R.duck(!!sideQueue.length));
   let filmsLoaded = false;
   loaders.films = () => {
     if (filmsLoaded) return;

@@ -674,7 +674,7 @@ html.skin-wash #visualizer-canvas { transition: none !important; }
   align-items: center;
   justify-content: center;
   background: var(--accent);
-  color: #000000;
+  color: var(--bg);
   font-size: 9px;
   font-weight: 800;
   height: 14px;
@@ -835,6 +835,11 @@ html.skin-wash #visualizer-canvas { transition: none !important; }
 
 .chat-handle-notice.show {
   opacity: 1;
+}
+
+html[data-skin="LIGHT"] .chat-handle-notice {
+  background: rgba(237, 234, 217, 0.88);
+  color: #c41e2e;
 }
 
 .chat-nick-input:focus {

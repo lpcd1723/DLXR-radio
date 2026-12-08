@@ -45,15 +45,23 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
   const artPath = u => (typeof u === 'string' && (u.match(/\/api\/station\/[^/]+\/art\/[^/?]+/) || [])[0]) || '';
 
   // ── hearts: tap as much as you like (everyone sees every tap float up),
-  //    but each listener counts once per song ─────────────────────────────
+  //    but each listener counts once per song per week (rolls with LOVED) ──
   const WEEK = 7 * 24 * 3600 * 1000;
-  const hearted = new Map(); // songId -> Set(sessionId)
+  const hearted = new Map(); // songId -> Map(sessionId -> timestamp)
+  const pruneHearts = (song) => {
+    const map = hearted.get(song);
+    if (!map) return null;
+    const cutoff = Date.now() - WEEK;
+    for (const [sid, t] of map) if (t < cutoff) map.delete(sid);
+    return map;
+  };
   readLines('hearts.jsonl').forEach(h => {
-    if (!hearted.has(h.song)) hearted.set(h.song, new Set());
-    hearted.get(h.song).add(h.sid);
+    if (Date.now() - h.t >= WEEK) return;
+    if (!hearted.has(h.song)) hearted.set(h.song, new Map());
+    hearted.get(h.song).set(h.sid, h.t);
   });
   const songNow = () => global.latestNowPlaying || {};
-  const heartCount = id => (hearted.get(id) || new Set()).size;
+  const heartCount = id => (pruneHearts(id) || new Map()).size;
 
   const toAdmins = msg => {
     const payload = JSON.stringify(msg);
@@ -63,12 +71,13 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     const np = songNow();
     chat.broadcast({ type: 'heart' }, ws); // everyone else: a heart floats up
     if (!np.id || !ws.sessionId) return;
-    if (!hearted.has(np.id)) hearted.set(np.id, new Set());
-    const set = hearted.get(np.id);
-    if (set.has(ws.sessionId)) return;
-    set.add(ws.sessionId);
-    append('hearts.jsonl', { t: Date.now(), song: np.id, artist: np.artist, title: np.title, sid: ws.sessionId });
-    toAdmins({ type: 'heart_count', song: np.id, count: set.size });
+    if (!hearted.has(np.id)) hearted.set(np.id, new Map());
+    const map = pruneHearts(np.id);
+    if (map.has(ws.sessionId)) return;
+    const now = Date.now();
+    map.set(ws.sessionId, now);
+    append('hearts.jsonl', { t: now, song: np.id, artist: np.artist, title: np.title, sid: ws.sessionId });
+    toAdmins({ type: 'heart_count', song: np.id, count: map.size });
   }
   function onHeartsGet(ws) {
     const np = songNow();
@@ -174,8 +183,11 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
   }
 
   // ── suggestions: songs to add to the rotation (the curation queue reads the file) ─
-
+  const suggestTimes = new Map(); // ip -> [timestamps]
   app.post('/api/fun/suggest', (req, res) => {
+    const ip = req.headers['cf-connecting-ip'] || req.socket.remoteAddress || '';
+    const recent = (suggestTimes.get(ip) || []).filter(t => Date.now() - t < 3600 * 1000);
+    if (recent.length >= 10) return res.status(429).json({ error: 'too many suggestions right now. try again later.' });
     const s = {
       id: `s_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       artist: clean(req.body?.artist, 80),
@@ -186,6 +198,8 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     };
     if (!s.artist && !s.title) return res.status(400).json({ error: 'artist or title needed' });
     if (hasSlur(`${s.artist} ${s.title} ${s.user}`)) return res.status(400).json({ error: SLUR_REPLY });
+    if (suggestTimes.size > 5000) suggestTimes.clear();
+    suggestTimes.set(ip, [...recent, Date.now()]);
     append('suggestions.jsonl', s);
     res.json({ ok: true });
   });
@@ -258,9 +272,11 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
   app.get('/api/fun/archive', async (req, res) => {
     try { res.json(await getArchive()); } catch (e) { res.status(502).json({ error: 'archive unavailable' }); }
   });
-  app.get('/api/fun/play/:id', (req, res) => {
+  app.get('/api/fun/play/:id', async (req, res) => {
     const id = String(req.params.id);
-    if (!/^\d+$/.test(id) || !playable.has(id)) return res.status(404).end();
+    if (!/^\d+$/.test(id)) return res.status(404).end();
+    if (!archiveAt) await getArchive().catch(() => {});
+    if (!playable.has(id)) return res.status(404).end();
     const up = https.get(`https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/file/${id}/play`, {
       agent: httpsAgent,
       headers: Object.assign({ 'X-API-Key': AZURACAST_API_KEY }, req.headers.range ? { Range: req.headers.range } : {})

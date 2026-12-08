@@ -49,8 +49,8 @@ const getJson = p => fetch(BASE + p).then(r => r.json());
   check('admin can log in', admin.got('auth_success').length > 0);
 
   section('SLUR FILTER');
-  for (const w of ['n1gg@', 'f a g g o t', 'r3tard', 'n.i.g.g.e.r']) check(`blocks "${w}"`, hasSlur(w));
-  for (const w of ['this song is fucking great', 'shit tune', 'snigger', 'Niger', 'knackered']) check(`allows "${w}"`, !hasSlur(w));
+  for (const w of ['n1gg@', 'f a g g o t', 'r3tard', 'n.i.g.g.e.r', 'yo heil hitler bro']) check(`blocks "${w}"`, hasSlur(w));
+  for (const w of ['this song is fucking great', 'shit tune', 'snigger', 'Niger', 'knackered', 'hit 900k plays', 'ham sambo']) check(`allows "${w}"`, !hasSlur(w));
   a.clear();
   a.say({ type: 'message', text: 'n1gg@' });
   await wait(200);
