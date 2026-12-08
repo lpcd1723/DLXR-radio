@@ -718,7 +718,7 @@
     const t = sideQueue[i];
     if (!t) return stopSide();
     sideIdx = i;
-    side.src = `/api/fun/play/${t.id}`;
+    side.src = t.src || `/api/fun/play/${t.id}`;
     side.play().catch(() => {});
     R.duck(true);
     $('side-player').classList.remove('hidden');
@@ -753,8 +753,9 @@
       ul.replaceChildren(...list.map(show => {
         const li = document.createElement('li');
         li.className = 'archive-show';
+        const meta = [fmtDate(show.date), show.length ? mins(show.length) : ''].filter(Boolean).join(' · ');
         li.innerHTML = `<button type="button" class="archive-head" data-id="${esc(String(show.id))}"><span class="archive-name">${esc(show.name)}</span>`
-          + `<span class="win-fact">${esc(fmtDate(show.date))} · ${mins(show.length)}</span></button>`;
+          + `<span class="win-fact">${esc(meta)}</span></button>`;
         li.querySelector('.archive-head').addEventListener('click', () => {
           stopFilm();
           sideShow = { id: String(show.id), name: show.name, length: show.length };
