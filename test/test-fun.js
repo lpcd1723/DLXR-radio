@@ -178,6 +178,7 @@ const getJson = p => fetch(BASE + p).then(r => r.json());
   const loved = await getJson('/api/fun/loved');
   check('LOVED lists songs with no numbers', Array.isArray(loved) && loved.every(s => !('count' in s)));
   check('the archive won\'t play a file that isn\'t from a past show', (await fetch(BASE + '/api/fun/play/999999')).status >= 400);
+  check('the archive won\'t serve unknown uploaded file ids', (await fetch(BASE + '/api/fun/play/file/a_doesnotexist')).status === 404);
 
   section('CHAT BOT');
   a.clear();

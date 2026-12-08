@@ -200,7 +200,8 @@ if (typeof registerAdminRoutes === 'function') {
     chatHistory: chatService.chatHistory,
     mutedSessions: chatService.mutedSessions,
     getOnlineRoster: chatService.getOnlineRoster,
-    broadcast: chatService.broadcast
+    broadcast: chatService.broadcast,
+    fun
   });
 }
 

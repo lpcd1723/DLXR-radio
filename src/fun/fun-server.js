@@ -233,44 +233,72 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     if (item) chat.submitTrackRequest(ws, { request_id: item.id, song: { artist: item.artist, title: item.title } });
   }
 
-  // ── archive: past show playlists, playable on demand ────────────────────
-  // Only files inside show playlists can be played, never the whole library.
-  let archive = [], archiveAt = 0;
+  // ── archive: manually curated shows (uploaded audio files OR picked AzuraCast playlists) ─
+  // Nothing is auto-exposed from AzuraCast; only shows explicitly published in Admin appear.
+  const archiveDir = path.join(dir, 'archive');
+  fs.mkdirSync(archiveDir, { recursive: true });
+  let archiveItems = readJson('archive.json', []);
+  let archiveCache = null, archiveAt = 0;
   let playable = new Set();
-  const ARCHIVE_HIDE = new Set([7]); // playlist ids never shown: 7 = the lucas hour (test show)
-  const showKey = name => name.toLowerCase().replace(/\s+/g, ' ').trim();
+  const saveArchiveItems = () => {
+    fs.writeFileSync(file('archive.json'), JSON.stringify(archiveItems, null, 2));
+    archiveCache = null;
+    archiveAt = 0;
+  };
   async function getArchive() {
-    if (archiveAt && Date.now() - archiveAt < 10 * 60 * 1000) return archive;
-    const lists = await az(`/api/station/${STATION_SHORTCODE}/playlists`, { key: true });
-    const today = new Date().toISOString().slice(0, 10);
-    const shows = (Array.isArray(lists) ? lists : []).filter(p => !ARCHIVE_HIDE.has(p.id) &&
-      p.name !== 'default' && p.num_songs > 0 && (p.schedule_items || []).some(s => s.start_date && s.start_date <= today));
-    const all = await Promise.all(shows.map(async p => {
-      const files = await az(`/api/station/${STATION_SHORTCODE}/files/list?searchPhrase=${encodeURIComponent('playlist:' + p.short_name)}&rowCount=200`, { key: true }).catch(() => ({}));
-      // keep only files really in this playlist (a loose search can return the whole library), once each
-      const seen = new Set();
-      const rows = (Array.isArray(files) ? files : files.rows || []).filter(r => r.media?.id &&
-        (r.media.playlists || []).some(pl => pl.id === p.id) && !seen.has(r.media.id) && seen.add(r.media.id));
-      const dates = (p.schedule_items || []).map(s => s.start_date).filter(Boolean).sort();
-      return {
-        id: p.id,
-        name: p.name.replace(/\s+/g, ' ').trim(),
-        date: dates[dates.length - 1] || null,
-        length: rows.reduce((a, r) => a + (r.media.length || 0), 0),
-        // only ids and lengths: a show plays as one thing, its song list stays private
-        tracks: rows.map(r => ({ id: r.media.id, length: r.media.length }))
-      };
+    if (archiveCache && Date.now() - archiveAt < 10 * 60 * 1000) return archiveCache;
+    if (!archiveItems.length) {
+      archiveCache = [];
+      playable = new Set();
+      archiveAt = Date.now();
+      return archiveCache;
+    }
+    const nextPlayable = new Set();
+    const resolved = await Promise.all(archiveItems.map(async item => {
+      if (item.kind === 'file' && item.file) {
+        const fp = path.join(archiveDir, path.basename(item.file));
+        if (!fs.existsSync(fp)) return null;
+        return {
+          id: item.id,
+          name: item.name,
+          date: item.date || null,
+          length: item.length || 0,
+          tracks: [{ src: `/api/fun/play/file/${item.id}`, length: item.length || 0 }]
+        };
+      }
+      if (item.kind === 'playlist' && item.playlistId && item.shortName) {
+        const files = await az(`/api/station/${STATION_SHORTCODE}/files/list?searchPhrase=${encodeURIComponent('playlist:' + item.shortName)}&rowCount=200`, { key: true }).catch(() => ({}));
+        const seen = new Set();
+        const rows = (Array.isArray(files) ? files : files.rows || []).filter(r => r.media?.id &&
+          (r.media.playlists || []).some(pl => pl.id === Number(item.playlistId)) && !seen.has(r.media.id) && seen.add(r.media.id));
+        if (!rows.length) return null;
+        rows.forEach(r => nextPlayable.add(String(r.media.id)));
+        return {
+          id: item.id,
+          name: item.name,
+          date: item.date || null,
+          length: rows.reduce((a, r) => a + (r.media.length || 0), 0),
+          tracks: rows.map(r => ({ id: r.media.id, length: r.media.length }))
+        };
+      }
+      return null;
     }));
-    // one entry per show name: the newest one wins
-    all.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-    const names = new Set();
-    archive = all.filter(s => s.tracks.length && !names.has(showKey(s.name)) && names.add(showKey(s.name)));
-    playable = new Set(archive.flatMap(s => s.tracks.map(t => String(t.id))));
+    archiveCache = resolved.filter(Boolean);
+    playable = nextPlayable;
     archiveAt = Date.now();
-    return archive;
+    return archiveCache;
   }
   app.get('/api/fun/archive', async (req, res) => {
     try { res.json(await getArchive()); } catch (e) { res.status(502).json({ error: 'archive unavailable' }); }
+  });
+  app.get('/api/fun/play/file/:id', (req, res) => {
+    const id = String(req.params.id);
+    if (!/^a_[a-z0-9]+$/i.test(id)) return res.status(404).end();
+    const item = archiveItems.find(x => x.id === id && x.kind === 'file' && x.file);
+    if (!item) return res.status(404).end();
+    const fp = path.join(archiveDir, path.basename(item.file));
+    if (!fs.existsSync(fp)) return res.status(404).end();
+    res.sendFile(fp);
   });
   app.get('/api/fun/play/:id', async (req, res) => {
     const id = String(req.params.id);
@@ -309,6 +337,98 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
         case 'crate_request': onCrateRequest(ws, data); return true;
         default: return false;
       }
+    },
+    // Admin helpers (used by optional private modules/admin)
+    getHeartStats() {
+      const since = Date.now() - WEEK, by = new Map();
+      let totalWeek = 0;
+      readLines('hearts.jsonl').forEach(h => {
+        if (h.t < since) return;
+        totalWeek++;
+        const s = by.get(h.song) || { song: h.song, artist: h.artist, title: h.title, count: 0 };
+        s.count++;
+        by.set(h.song, s);
+      });
+      const np = songNow();
+      return {
+        currentSong: np.id ? { id: np.id, artist: np.artist, title: np.title, count: heartCount(np.id) } : null,
+        totalWeek,
+        lovedWeek: [...by.values()].sort((a, b) => b.count - a.count).slice(0, 25)
+      };
+    },
+    getNotes: () => notes.slice(0, 100).map(publicNote),
+    deleteNote(id) {
+      const i = notes.findIndex(n => n.id === id);
+      if (i < 0) return false;
+      notes.splice(i, 1);
+      saveSoon('notes.json', () => notes);
+      chat.broadcast({ type: 'note_deleted', id });
+      return true;
+    },
+    getDoodleCount: () => doodle.length,
+    clearDoodle() {
+      doodle.length = 0;
+      saveSoon('doodle.json', () => doodle);
+      chat.broadcast({ type: 'doodle_cleared' });
+    },
+    getSuggestions: () => readLines('suggestions.jsonl').reverse(),
+    deleteSuggestion(id) {
+      const keep = readLines('suggestions.jsonl').filter(s => s.id !== id);
+      fs.writeFileSync(file('suggestions.jsonl'), keep.map(s => JSON.stringify(s)).join('\n') + (keep.length ? '\n' : ''));
+    },
+    clearSuggestions() {
+      fs.writeFileSync(file('suggestions.jsonl'), '');
+    },
+    archiveDir,
+    getArchiveItems: () => archiveItems.slice(),
+    addArchiveItem(item) {
+      const id = item.id || `a_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const entry = {
+        id,
+        kind: item.kind === 'file' ? 'file' : 'playlist',
+        name: clean(item.name, 100) || 'Untitled Show',
+        date: /^\d{4}-\d{2}-\d{2}$/.test(item.date || '') ? item.date : new Date().toISOString().slice(0, 10),
+        length: Math.max(0, Number(item.length) || 0)
+      };
+      if (entry.kind === 'file') {
+        entry.file = path.basename(String(item.file || ''));
+      } else {
+        entry.playlistId = Number(item.playlistId);
+        entry.shortName = clean(item.shortName, 120);
+      }
+      archiveItems.unshift(entry);
+      saveArchiveItems();
+      return entry;
+    },
+    deleteArchiveItem(id) {
+      const i = archiveItems.findIndex(x => x.id === id);
+      if (i < 0) return false;
+      const [removed] = archiveItems.splice(i, 1);
+      if (removed.kind === 'file' && removed.file) {
+        try { fs.unlinkSync(path.join(archiveDir, path.basename(removed.file))); } catch (e) {}
+      }
+      saveArchiveItems();
+      return true;
+    },
+    async listAzuraCastPlaylists() {
+      const lists = await az(`/api/station/${STATION_SHORTCODE}/playlists`, { key: true });
+      return (Array.isArray(lists) ? lists : []).filter(p => p.name !== 'default').map(p => ({
+        id: p.id,
+        name: p.name.replace(/\s+/g, ' ').trim(),
+        shortName: p.short_name,
+        numSongs: p.num_songs || 0
+      }));
+    },
+    getFilms: () => readJson('films.json', []),
+    saveFilms(list) {
+      const cleaned = (Array.isArray(list) ? list : []).map(f => ({
+        title: clean(f.title, 120),
+        by: clean(f.by, 80),
+        year: clean(f.year, 10),
+        src: clean(f.src, 300)
+      })).filter(f => f.title && f.src);
+      fs.writeFileSync(file('films.json'), JSON.stringify(cleaned, null, 2));
+      return cleaned;
     }
   };
 }
