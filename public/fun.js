@@ -256,9 +256,21 @@
   };
   function pathOn(c, s, scale, ox, oy) {
     const p = s.p;
+    if (p.length < 4) return;
     c.beginPath();
     c.moveTo((p[0] - ox) * scale, (p[1] - oy) * scale);
-    for (let i = 2; i < p.length; i += 2) c.lineTo((p[i] - ox) * scale, (p[i + 1] - oy) * scale);
+    if (p.length === 4) {
+      c.lineTo((p[2] - ox) * scale, (p[3] - oy) * scale);
+    } else {
+      for (let i = 2; i < p.length - 2; i += 2) {
+        const cx = (p[i] - ox) * scale, cy = (p[i + 1] - oy) * scale;
+        const mx = ((p[i] + p[i + 2]) * 0.5 - ox) * scale;
+        const my = ((p[i + 1] + p[i + 3]) * 0.5 - oy) * scale;
+        c.quadraticCurveTo(cx, cy, mx, my);
+      }
+      const n = p.length;
+      c.lineTo((p[n - 2] - ox) * scale, (p[n - 1] - oy) * scale);
+    }
     c.stroke();
   }
   function drawStroke(s) {
@@ -269,6 +281,16 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     pathOn(ctx, s, dpr, view.x, view.y);
+  }
+  function drawLiveCurve(a, b, c, w) {
+    ctx.strokeStyle = ink();
+    ctx.lineWidth = (W_PX[w] || 1.6) * dpr;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(((a[0] + b[0]) * 0.5 - view.x) * dpr, ((a[1] + b[1]) * 0.5 - view.y) * dpr);
+    ctx.quadraticCurveTo((b[0] - view.x) * dpr, (b[1] - view.y) * dpr, ((b[0] + c[0]) * 0.5 - view.x) * dpr, ((b[1] + c[1]) * 0.5 - view.y) * dpr);
+    ctx.stroke();
   }
   let mapDirty = true;
   function drawMap() {
@@ -295,6 +317,7 @@
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, wall.width, wall.height);
       strokes.forEach(drawStroke);
+      if (pen && pen.p && pen.p.length >= 4) drawStroke({ p: pen.p, w: pen.w });
       drawMap();
       placeCursors();
     });
@@ -351,11 +374,15 @@
   }
   new ResizeObserver(sizeWall).observe(frame);
   let mapTimer = 0;
-  const mapLater = () => { clearTimeout(mapTimer); mapTimer = setTimeout(() => { mapDirty = true; redraw(); }, 400); };
+  const mapLater = () => { clearTimeout(mapTimer); mapTimer = setTimeout(() => { mapDirty = true; drawMap(); }, 400); };
 
   loaders.doodle = () => {
     if (doodleLoaded) return sizeWall();
-    getJson('/api/fun/doodle').then(list => { strokes = list.concat(strokes); doodleLoaded = true; mapDirty = true; sizeWall(); }).catch(() => {});
+    getJson('/api/fun/doodle').then(list => {
+      const have = new Set(list.map(s => s.id));
+      strokes = list.concat(strokes.filter(s => !s.id || !have.has(s.id)));
+      doodleLoaded = true; mapDirty = true; sizeWall();
+    }).catch(() => {});
   };
   R.on('stroke', d => { bbox(d.stroke); strokes.push(d.stroke); if (doodleLoaded) { drawStroke(d.stroke); mapLater(); } });
   R.on('stroke_id', d => { const s = strokes.find(x => x.k === d.k); if (s) s.id = d.id; });
@@ -376,6 +403,10 @@
     if (!pen || !pen.p || pen.p.length < 4) return;
     const s = bbox({ p: pen.p, w: pen.w, k: Math.random().toString(36).slice(2, 9) });
     R.send({ type: 'stroke', p: s.p, w: s.w, k: s.k });
+    if (final && s.p.length >= 4) {
+      const n = s.p.length;
+      drawStroke({ p: [(s.p[n - 4] + s.p[n - 2]) * 0.5, (s.p[n - 3] + s.p[n - 1]) * 0.5, s.p[n - 2], s.p[n - 1]], w: s.w });
+    }
     strokes.push(s);
     mapLater();
     pen.p = final ? [] : pen.p.slice(-2); // the next chunk starts where this one ended
@@ -436,13 +467,18 @@
       clampView(); redraw();
       return;
     }
-    const q = pt(e);
-    if (pen.erase) { eraseAlong(pen.last, q); pen.last = q; return; }
-    if (Math.hypot(q[0] - pen.last[0], q[1] - pen.last[1]) < 2) return;
-    drawStroke({ p: [pen.last[0], pen.last[1], q[0], q[1]], w: pen.w });
-    pen.p.push(q[0], q[1]);
-    pen.last = q;
-    if (pen.p.length >= 80) flush(false);
+    const samples = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : [e];
+    for (const ev of (samples.length ? samples : [e])) {
+      const q = pt(ev);
+      if (pen.erase) { eraseAlong(pen.last, q); pen.last = q; continue; }
+      if (Math.hypot(q[0] - pen.last[0], q[1] - pen.last[1]) < 2) continue;
+      const n = pen.p.length;
+      if (n >= 4) drawLiveCurve([pen.p[n - 4], pen.p[n - 3]], [pen.p[n - 2], pen.p[n - 1]], q, pen.w);
+      else drawStroke({ p: [pen.last[0], pen.last[1], q[0], q[1]], w: pen.w });
+      pen.p.push(q[0], q[1]);
+      pen.last = q;
+      if (pen.p.length >= 80) flush(false);
+    }
   });
   const penUp = e => {
     touches.delete(e.pointerId);

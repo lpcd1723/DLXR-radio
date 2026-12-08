@@ -8,7 +8,7 @@ on:
 
 jobs:
   test:
-    name: Node.js Test Suite
+    name: Lint, Unit, API & WebSocket Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -18,7 +18,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install Dependencies
         run: npm install
@@ -26,10 +26,23 @@ jobs:
       - name: Syntax & Lint Check
         run: npm run lint
 
-      - name: Run Test Suite
-        run: npm test
+      - name: Unit & Asset Integrity Tests
+        run: npm run test:unit
+
+      - name: HTTP API, Archive & Security Tests
+        run: npm run test:api
         env:
-          DJ_KEY: ci-dummy-key # throwaway, the server refuses to start without one
+          DJ_KEY: ci-dummy-key
+
+      - name: WebSocket Chat Tests
+        run: npm run test:chat
+        env:
+          DJ_KEY: ci-dummy-key
+
+      - name: FUN Window & Spam Tests
+        run: npm run test:fun
+        env:
+          DJ_KEY: ci-dummy-key
 
   docker-build:
     name: Docker Build Test
