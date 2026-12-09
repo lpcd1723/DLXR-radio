@@ -676,6 +676,23 @@
   }
   videoEl.addEventListener('loadedmetadata', fitVideoScreen);
 
+  // A browser that won't start a video by itself (Brave, Safari autoplay rules) gets one more go on
+  // the listener's next click or key, which browsers do allow. The radio keeps playing meanwhile.
+  let blockedShow = null;
+  const videoLabel = videoScreen && videoScreen.querySelector('.win-label');
+  const idleVideoLabel = videoLabel ? videoLabel.textContent : '';
+  function setBlocked(id) {
+    blockedShow = id;
+    if (videoLabel) videoLabel.textContent = id ? (isMobile ? 'TAP TO WATCH THE SHOW' : 'CLICK TO WATCH THE SHOW') : idleVideoLabel;
+  }
+  function retryBlocked() {
+    if (!blockedShow) return;
+    vlog('video_retry');
+    setBlocked(null);
+    tickShowVideo(); // inside the click, so the browser lets it play
+  }
+  document.addEventListener('pointerdown', retryBlocked, true);
+  document.addEventListener('keydown', retryBlocked, true);
   function syncVideoSound() { videoEl.muted = !soundOn || ducked; }
 
   // iOS only lets a media element play with sound once a tap has played it. Play a silent clip in the
@@ -753,6 +770,7 @@
     const pos = (Date.now() + clockOffsetMs - show.startAt) / 1000;
     const dur = videoEl.duration || Infinity;
     if (pos >= dur) return endShow();
+    if (blockedShow === show.id) return;
     if (pos < 0 || !hasStarted || (document.hidden && isMobile)) return stopShowVideo();
     if (!videoActive) {
       videoActive = true;
@@ -768,7 +786,12 @@
         audio.pause(); // reconnects fresh at the end
         applySoundOutput();
         updateSoundUI();
-      }).catch(err => { vlog('video_blocked', { err: String(err).slice(0, 120) }); console.warn('Show video blocked:', err); failShow(); });
+      }).catch(err => {
+        vlog('video_blocked', { err: String(err).slice(0, 120) });
+        console.warn('Show video blocked:', err);
+        if (err && err.name === 'NotAllowedError' && show) { const id = show.id; stopShowVideo(); setBlocked(id); }
+        else failShow();
+      });
     } else if (!videoEl.seeking && Math.abs(videoEl.currentTime - pos) > 0.75) {
       vlog('video_resync', { pos: +pos.toFixed(2), drift: +(videoEl.currentTime - pos).toFixed(2) });
       videoEl.currentTime = pos; // drifted (buffering, throttled tab): jump back onto the schedule
@@ -784,6 +807,7 @@
 
   // The current video is done (or failed): hand over to the next announced show, if any
   function endShow() {
+    if (blockedShow) setBlocked(null);
     show = nextShow;
     nextShow = null;
     stopShowVideo();
