@@ -113,6 +113,7 @@ const chatService = createChatServer({
   httpsAgent,
   AZURACAST_HOST,
   STATION_SHORTCODE,
+  AZURACAST_API_KEY,
   isAdminKey
 });
 
