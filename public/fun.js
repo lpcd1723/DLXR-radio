@@ -377,6 +377,8 @@
   const mapLater = () => { clearTimeout(mapTimer); mapTimer = setTimeout(() => { mapDirty = true; drawMap(); }, 400); };
 
   loaders.doodle = () => {
+    // on a phone a finger on the wall should look around, not draw, until a pen is picked
+    if (matchMedia('(pointer: coarse)').matches) document.querySelector('input[name="doodle-pen"][value="move"]').checked = true;
     if (doodleLoaded) return sizeWall();
     getJson('/api/fun/doodle').then(list => {
       const have = new Set(list.map(s => s.id));

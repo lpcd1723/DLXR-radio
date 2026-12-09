@@ -1686,9 +1686,12 @@ body.wall-big .fun-room[data-room="doodle"] {
   position: fixed;
   inset: 0;
   z-index: 4000;
-  padding: 20px clamp(16px, 3vw, 32px) 24px;
+  padding: calc(20px + env(safe-area-inset-top)) clamp(16px, 3vw, 32px) calc(24px + env(safe-area-inset-bottom));
   background: var(--bg);
 }
+/* on phones the FUN page is its own layer (z-index 40): lift it too, or the
+   header, player and tabs sit over the big wall and SMALL WALL can't be reached */
+body.wall-big #win-fun.m-page { z-index: 4000 !important; }
 
 /* NOTES: a pinboard of slips in corner ticks; the first one is blank and yours to write on */
 .suggest-form .drawn-line { width: 100%; }
