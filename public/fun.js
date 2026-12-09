@@ -752,10 +752,12 @@
   let sideQueue = [];
   let sideIdx = 0;
   let sideShow = null;
-  function playSide(i) {
+  let seekTo = 0; // where to start in the next track loaded (a scrub into another track)
+  function playSide(i, at = 0) {
     const t = sideQueue[i];
     if (!t) return stopSide();
     sideIdx = i;
+    seekTo = at;
     side.src = t.src || `/api/fun/play/${t.id}`;
     side.play().catch(() => {});
     R.duck(true);
@@ -773,10 +775,47 @@
     document.querySelectorAll('.archive-head.is-playing').forEach(b => b.classList.remove('is-playing'));
   }
   side.addEventListener('ended', () => playSide(sideIdx + 1));
-  side.addEventListener('timeupdate', () => {
-    const before = sideQueue.slice(0, sideIdx).reduce((a, t) => a + (t.length || 0), 0);
-    const total = sideShow?.length || side.duration;
-    $('side-fill').style.width = total ? `${Math.min(100, ((before + side.currentTime) / total) * 100)}%` : '0%';
+  side.addEventListener('loadedmetadata', () => { if (seekTo) { side.currentTime = seekTo; seekTo = 0; } });
+
+  // ── one seek bar for the whole show, across its tracks ──
+  const clock = s => { s = Math.max(0, Math.floor(s || 0)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const lenOf = t => t.length || (t === sideQueue[sideIdx] && isFinite(side.duration) ? side.duration : 0);
+  const showTotal = () => sideQueue.reduce((a, t) => a + lenOf(t), 0);
+  const showPos = () => sideQueue.slice(0, sideIdx).reduce((a, t) => a + lenOf(t), 0) + (seekTo || side.currentTime || 0);
+  let dragging = null; // fraction while a finger or mouse holds the bar
+  function drawSide(frac = null) {
+    const total = showTotal();
+    const pos = frac === null ? showPos() : frac * total;
+    $('side-fill').style.width = total ? `${Math.min(100, (pos / total) * 100)}%` : '0%';
+    $('side-time').textContent = total ? `${clock(pos)} / ${clock(total)}` : '';
+    $('side-scrub').setAttribute('aria-valuenow', Math.round(pos));
+    $('side-scrub').setAttribute('aria-valuemax', Math.round(total));
+  }
+  function seekShow(sec) {
+    const total = showTotal();
+    if (!total || !sideQueue.length) return;
+    sec = Math.max(0, Math.min(total - 0.5, sec));
+    for (let i = 0; i < sideQueue.length; i++) {
+      const len = lenOf(sideQueue[i]);
+      if (sec < len || i === sideQueue.length - 1) {
+        if (i === sideIdx && side.readyState > 0) side.currentTime = sec;
+        else playSide(i, sec);
+        return drawSide();
+      }
+      sec -= len;
+    }
+  }
+  side.addEventListener('timeupdate', () => { if (dragging === null) drawSide(); });
+  const scrub = $('side-scrub');
+  const fracAt = e => { const r = scrub.getBoundingClientRect(); return Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+  scrub.addEventListener('pointerdown', e => { scrub.setPointerCapture(e.pointerId); dragging = fracAt(e); drawSide(dragging); });
+  scrub.addEventListener('pointermove', e => { if (dragging !== null) { dragging = fracAt(e); drawSide(dragging); } });
+  const letGo = () => { if (dragging === null) return; const f = dragging; dragging = null; seekShow(f * showTotal()); };
+  scrub.addEventListener('pointerup', letGo);
+  scrub.addEventListener('pointercancel', () => { dragging = null; drawSide(); });
+  scrub.addEventListener('keydown', e => {
+    const step = { ArrowRight: 15, ArrowLeft: -15 }[e.key];
+    if (step) { e.preventDefault(); seekShow(showPos() + step); }
   });
   $('side-stop').addEventListener('click', stopSide);
 

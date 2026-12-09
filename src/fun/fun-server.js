@@ -267,10 +267,9 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
         };
       }
       if (item.kind === 'playlist' && item.playlistId && item.shortName) {
-        const files = await az(`/api/station/${STATION_SHORTCODE}/files/list?searchPhrase=${encodeURIComponent('playlist:' + item.shortName)}&rowCount=200`, { key: true }).catch(() => ({}));
-        const seen = new Set();
-        const rows = (Array.isArray(files) ? files : files.rows || []).filter(r => r.media?.id &&
-          (r.media.playlists || []).some(pl => pl.id === Number(item.playlistId)) && !seen.has(r.media.id) && seen.add(r.media.id));
+        // the playlist's own order (ident in, the show, ident out), not search order
+        const order = await az(`/api/station/${STATION_SHORTCODE}/playlist/${Number(item.playlistId)}/order`, { key: true }).catch(() => []);
+        const rows = (Array.isArray(order) ? order : []).filter(r => r.media?.id).sort((a, b) => a.weight - b.weight);
         if (!rows.length) return null;
         rows.forEach(r => nextPlayable.add(String(r.media.id)));
         return {
