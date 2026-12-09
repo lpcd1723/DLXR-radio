@@ -1800,7 +1800,13 @@ body.wall-big #win-fun.m-page { z-index: 4000 !important; }
 .archive-head.is-playing .archive-name::before { content: '> '; }
 .side-player { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 12px; border-top: 1px solid var(--ink-18); }
 .side-now { flex-basis: 100%; font-size: 11px; color: var(--ink-75); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-player .progress-track { flex: 1; }
+/* the show's line is a seek bar: a tall touch area around the 1px line, a tick at the playhead */
+.side-scrub { flex: 1 1 100%; display: flex; align-items: center; height: 24px; cursor: pointer; touch-action: none; outline: none; }
+#side-scrub .progress-track { position: relative; display: block; flex: 1; } /* the phone rule hiding the mini player's line must not hide this one */
+.side-scrub .progress-fill { position: relative; }
+.side-scrub .progress-fill::after { content: ''; position: absolute; right: -1px; top: -5px; width: 2px; height: 11px; background: var(--text); }
+.side-scrub:focus-visible .progress-track { outline: 1px dashed var(--ink-45); outline-offset: 6px; }
+.side-time { flex: 1; font-size: 11px; color: var(--ink-75); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* FILMS */
 .film-screen { flex-shrink: 0; aspect-ratio: 16 / 9; max-height: 60cqh; background: #000; }
