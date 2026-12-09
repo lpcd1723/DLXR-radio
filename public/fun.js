@@ -813,6 +813,7 @@
   const letGo = () => { if (dragging === null) return; const f = dragging; dragging = null; seekShow(f * showTotal()); };
   scrub.addEventListener('pointerup', letGo);
   scrub.addEventListener('pointercancel', () => { dragging = null; drawSide(); });
+  document.querySelectorAll('.side-skip').forEach(b => b.addEventListener('click', () => seekShow(showPos() + Number(b.dataset.skip))));
   scrub.addEventListener('keydown', e => {
     const step = { ArrowRight: 15, ArrowLeft: -15 }[e.key];
     if (step) { e.preventDefault(); seekShow(showPos() + step); }
