@@ -40,6 +40,7 @@ function createChatServer(options) {
     httpsAgent,
     AZURACAST_HOST,
     STATION_SHORTCODE,
+    AZURACAST_API_KEY,
     isAdminKey
   } = options;
 
@@ -166,12 +167,13 @@ function createChatServer(options) {
         const req = https.request(postUrl, {
           method: 'POST',
           agent: httpsAgent,
-          headers: {
+          headers: Object.assign({
             'Content-Type': 'application/json',
             'X-Forwarded-For': virtualIp,
             'X-Real-IP': virtualIp,
             'CF-Connecting-IP': virtualIp
-          }
+          }, // admins request as the station, which AzuraCast doesn't hold to its one-request-per-listener wait
+          ws.isDJ && AZURACAST_API_KEY ? { 'X-API-Key': AZURACAST_API_KEY } : {})
         }, (r) => {
           let d = '';
           r.setEncoding('utf8');
