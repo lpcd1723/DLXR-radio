@@ -175,8 +175,9 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     chat.broadcast({ type: 'doodle_erased', ids: [...gone] });
   }
 
+  // only admins can wipe the wall (people's doodles stay; the eraser still works line by line)
   function onDoodleClear(ws) {
-    if (chat.isMuted(ws.sessionId, ws.userHandle)) return;
+    if (!ws.isDJ) return;
     doodle.length = 0;
     saveSoon('doodle.json', () => doodle);
     chat.broadcast({ type: 'doodle_cleared' });
@@ -239,7 +240,7 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
   fs.mkdirSync(archiveDir, { recursive: true });
   let archiveItems = readJson('archive.json', []);
   let archiveCache = null, archiveAt = 0;
-  let playable = new Set();
+  let playable = new Map(); // AzuraCast media id -> its path in the music folder
   const saveArchiveItems = () => {
     fs.writeFileSync(file('archive.json'), JSON.stringify(archiveItems, null, 2));
     archiveCache = null;
@@ -249,11 +250,11 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     if (archiveCache && Date.now() - archiveAt < 10 * 60 * 1000) return archiveCache;
     if (!archiveItems.length) {
       archiveCache = [];
-      playable = new Set();
+      playable = new Map();
       archiveAt = Date.now();
       return archiveCache;
     }
-    const nextPlayable = new Set();
+    const nextPlayable = new Map();
     const resolved = await Promise.all(archiveItems.map(async item => {
       if (item.kind === 'file' && item.file) {
         const fp = path.join(archiveDir, path.basename(item.file));
@@ -271,7 +272,7 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
         const order = await az(`/api/station/${STATION_SHORTCODE}/playlist/${Number(item.playlistId)}/order`, { key: true }).catch(() => []);
         const rows = (Array.isArray(order) ? order : []).filter(r => r.media?.id).sort((a, b) => a.weight - b.weight);
         if (!rows.length) return null;
-        rows.forEach(r => nextPlayable.add(String(r.media.id)));
+        rows.forEach(r => nextPlayable.set(String(r.media.id), r.media.path || ''));
         return {
           id: item.id,
           name: item.name,
@@ -304,6 +305,13 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     if (!/^\d+$/.test(id)) return res.status(404).end();
     if (!archiveAt) await getArchive().catch(() => {});
     if (!playable.has(id)) return res.status(404).end();
+    // straight off the music folder when it's mounted: seeking (−10 / +30, the bar) needs
+    // range requests, and AzuraCast's /play always sends the whole file from the start
+    const music = process.env.MUSIC_DIR;
+    if (music && playable.get(id)) {
+      const fp = path.resolve(music, playable.get(id));
+      if (fp.startsWith(path.resolve(music) + path.sep) && fs.existsSync(fp)) return res.sendFile(fp);
+    }
     const up = https.get(`https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/file/${id}/play`, {
       agent: httpsAgent,
       headers: Object.assign({ 'X-API-Key': AZURACAST_API_KEY }, req.headers.range ? { Range: req.headers.range } : {})

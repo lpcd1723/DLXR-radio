@@ -506,16 +506,6 @@
     map.onpointermove = ev => { if (ev.buttons) jump(ev); };
   });
 
-  // clearing takes two taps, so nobody wipes the wall by accident
-  let clearArmed = 0;
-  $('doodle-clear').addEventListener('click', () => {
-    const b = $('doodle-clear');
-    if (Date.now() - clearArmed < 3000) { R.send({ type: 'doodle_clear' }); clearArmed = 0; b.textContent = 'CLEAR WALL'; return; }
-    clearArmed = Date.now();
-    b.textContent = 'TAP AGAIN TO CLEAR';
-    setTimeout(() => { if (Date.now() - clearArmed >= 2900) b.textContent = 'CLEAR WALL'; }, 3000);
-  });
-
   function setBigWall(on) {
     document.body.classList.toggle('wall-big', on);
     $('doodle-big').textContent = on ? 'SMALL WALL' : 'BIG WALL';
@@ -736,7 +726,12 @@
     waitBot = Date.now();
     status(crateStatus, 'asking the radio...');
   });
-  // the answer comes back as a chat bot line; show it here too
+  // queued: a quiet event (no chat line); a problem comes back as a bot line
+  R.on('request_ok', d => {
+    if (!waitBot) return;
+    status(crateStatus, `queued: ${d.title}`);
+    waitBot = 0;
+  });
   R.on('message', d => {
     if (waitBot && Date.now() - waitBot < 8000 && d.message?.user === 'CHATGBB') {
       status(crateStatus, d.message.text);
@@ -813,7 +808,35 @@
   const letGo = () => { if (dragging === null) return; const f = dragging; dragging = null; seekShow(f * showTotal()); };
   scrub.addEventListener('pointerup', letGo);
   scrub.addEventListener('pointercancel', () => { dragging = null; drawSide(); });
-  document.querySelectorAll('.side-skip').forEach(b => b.addEventListener('click', () => seekShow(showPos() + Number(b.dataset.skip))));
+  // skip: seek, then swivel the arrow the way it went and float "+30s" off the button
+  function skip(b) {
+    const sec = Number(b.dataset.skip);
+    seekShow(showPos() + sec);
+    const cls = sec > 0 ? 'is-fwd' : 'is-back';
+    b.classList.remove('is-fwd', 'is-back');
+    void b.offsetWidth; // restart the swivel on quick repeat taps
+    b.classList.add(cls);
+    b.querySelector('.side-skip-pop')?.remove();
+    const pop = document.createElement('span');
+    pop.className = 'side-skip-pop';
+    pop.textContent = `${sec > 0 ? '+' : '−'}${Math.abs(sec)}s`;
+    pop.addEventListener('animationend', () => pop.remove());
+    b.appendChild(pop);
+    const time = $('side-time');
+    time.classList.remove('is-jump');
+    void time.offsetWidth;
+    time.classList.add('is-jump');
+  }
+  document.querySelectorAll('.side-skip').forEach(b => {
+    b.addEventListener('click', () => skip(b));
+    b.addEventListener('animationend', e => { if (e.target.classList.contains('side-skip-ico')) b.classList.remove('is-fwd', 'is-back'); });
+  });
+  // J / L skip like most video players, while a show is on and you're not typing
+  document.addEventListener('keydown', e => {
+    if (!sideQueue.length || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
+    const b = { j: '-10', l: '30' }[e.key.toLowerCase()];
+    if (b) { e.preventDefault(); skip(document.querySelector(`.side-skip[data-skip="${b}"]`)); }
+  });
   scrub.addEventListener('keydown', e => {
     const step = { ArrowRight: 15, ArrowLeft: -15 }[e.key];
     if (step) { e.preventDefault(); seekShow(showPos() + step); }
