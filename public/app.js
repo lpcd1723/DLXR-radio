@@ -654,7 +654,9 @@
   const venueMode = videoQs.has('venue'); // chapel laptop: video fullscreen over everything
   let clockOffsetMs = 0;
   let show = null; // { id, url, startAt (ms, server clock) }
-  const failedShows = new Set(); // a show whose video failed stays on the radio, no retry loop
+  const failedShows = new Map(); // show id -> when its video failed: retried after a pause, never a reload
+  const FAIL_RETRY_MS = 5000;
+  const doneShows = new Set(); // shows whose video already played to the end: not picked up again
   let nextShow = null; // announced while a video is still playing (back-to-back shows): waits its turn
   // Phones pause a backgrounded video themselves, so they fall back to the radio when hidden.
   // Desktop tabs keep playing in the background, so a quick tab switch doesn't interrupt the show.
@@ -754,6 +756,7 @@
     if (!videoActive) return;
     vlog('video_off', { reason: show ? 'fallback' : 'end' });
     videoActive = false;
+    leaveVideoPage();
     videoEl.pause();
     videoEl.classList.remove('on');
     document.body.classList.remove('video-on');
@@ -762,6 +765,20 @@
     if (hasStarted && isPlaying && audio.paused) { initAudioEngine(); connectFresh(); }
     applySoundOutput();
     updateSoundUI();
+  }
+
+  // The show takes the screen. Desktop: the VIDEO window opens. Phones show one page at a time, so
+  // they switch to VIDEO (unless the listener is typing) and go back to where they were afterwards.
+  let videoPageFrom = null;
+  function showVideoWindow() {
+    if (!mobileMq.matches) return openFloatingWindow('video');
+    if (mPage === 'video' || /INPUT|TEXTAREA/.test(document.activeElement?.tagName || '')) return;
+    videoPageFrom = mPage;
+    showPage('video');
+  }
+  function leaveVideoPage() {
+    if (videoPageFrom && mobileMq.matches && mPage === 'video') showPage(videoPageFrom);
+    videoPageFrom = null;
   }
 
   function tickShowVideo() {
@@ -776,7 +793,7 @@
       videoActive = true;
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
-      if (!venueMode) openFloatingWindow('video');
+      if (!venueMode) showVideoWindow();
       fitVideoScreen();
       vlog('video_on', { pos: +pos.toFixed(2), delay: +((show.startAt / 1000) - show.playedAt).toFixed(2), playedAt: show.playedAt });
       videoEl.currentTime = pos;
@@ -808,6 +825,7 @@
   // The current video is done (or failed): hand over to the next announced show, if any
   function endShow() {
     if (blockedShow) setBlocked(null);
+    if (show && !failedShows.has(show.id)) doneShows.add(show.id);
     show = nextShow;
     nextShow = null;
     stopShowVideo();
@@ -815,20 +833,22 @@
   }
 
   function failShow() {
-    if (show) failedShows.add(show.id);
+    if (show) failedShows.set(show.id, Date.now());
     endShow();
   }
 
   function syncShowVideo(np) {
     if (!np?.video) return; // the video's own end stops it: the stream lags the API
     const id = String(np.sh_id || np.played_at);
-    if ((show && show.id === id) || (nextShow && nextShow.id === id) || failedShows.has(id)) return;
+    if ((show && show.id === id) || (nextShow && nextShow.id === id) || doneShows.has(id)) return;
+    if (Date.now() - (failedShows.get(id) || 0) < FAIL_RETRY_MS) return; // a blip (venue wifi): try again shortly
+    failedShows.delete(id);
     const s = { id, url: np.video, playedAt: Number(np.played_at), startAt: Infinity };
     // The push arrives before listeners hear the current show end, so never cut a playing video for it
     if (videoActive) { nextShow = s; vlog('show_queued', { playedAt: s.playedAt, id }); return; }
     show = s;
     vlog('show_seen', { playedAt: show.playedAt, est: +streamDelay().toFixed(2), id });
-    if (videoEl.getAttribute('src') !== np.video) { videoEl.src = np.video; videoEl.load(); }
+    if (videoEl.getAttribute('src') !== np.video || videoEl.error) { videoEl.src = np.video; videoEl.load(); } // a failed load needs a fresh one
     vlog('show_src', { pa: np.played_at });
     syncVideoSound();
   }

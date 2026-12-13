@@ -1389,6 +1389,10 @@ html[data-skin="LIGHT"] .chat-dj-badge {
     cursor: pointer;
   }
   .m-tabs button.is-active { color: var(--text); }
+  /* a show is on: the VIDEO tab says so, for anyone on another page */
+  body.video-on .m-tabs button[data-tab="video"]:not(.is-active) { color: var(--text); }
+  body.video-on .m-tabs button[data-tab="video"]:not(.is-active)::after { content: ' \25CF'; animation: video-dot 1.2s ease-in-out infinite; }
+  @keyframes video-dot { 50% { opacity: 0.3; } }
   .m-tabs button.is-active::before { content: '[ '; }
   .m-tabs button.is-active::after { content: ' ]'; }
 
