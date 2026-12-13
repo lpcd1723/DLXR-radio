@@ -197,6 +197,25 @@ function checkAdminAuth(req, res, next) {
 
 adminAuth.routes(app);
 
+// Skip the song on air: the same as AzuraCast's "Skip song" button
+app.post('/api/admin/skip', checkAdminAuth, (req, res) => {
+  const up = https.request(`https://${AZURACAST_HOST}/api/station/${STATION_SHORTCODE}/backend/skip`, {
+    method: 'POST', agent: httpsAgent, headers: { 'X-API-Key': AZURACAST_API_KEY }, timeout: 8000,
+  }, (r) => {
+    let body = '';
+    r.on('data', c => { body += c; });
+    r.on('end', () => {
+      let data = {};
+      try { data = JSON.parse(body); } catch (e) { /* not json */ }
+      if (r.statusCode === 200 && data.success !== false) return res.json({ success: true });
+      res.status(502).json({ error: data.message || `AzuraCast said ${r.statusCode}` });
+    });
+  });
+  up.on('timeout', () => up.destroy(new Error('AzuraCast took too long')));
+  up.on('error', e => { if (!res.headersSent) res.status(502).json({ error: e.message }); });
+  up.end();
+});
+
 // Register Admin Microservice (if present)
 if (typeof registerAdminRoutes === 'function') {
   registerAdminRoutes(app, {
