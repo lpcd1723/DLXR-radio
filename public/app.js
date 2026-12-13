@@ -1706,6 +1706,10 @@
           }
         } else if (data.type === 'auth_success') {
           try { sessionStorage.setItem('dlxr_dj_verified', '1'); } catch (e) {}
+        } else if (data.type === 'requests') {
+          renderRequests(data);
+        } else if (data.type === 'request_ok') {
+          flashQueue();
         } else if (data.type === 'message') {
           appendChatMessage(data.message);
 
@@ -1738,6 +1742,56 @@
       stopChatHeartbeat();
       setChatStatus('ERROR', false);
     };
+  }
+
+  // ── song requests: a QUEUE chip in the chat header (not a chat line each), and a
+  // "requested by" tag on the player while one plays ──
+  const queueBtn = document.getElementById('chat-queue-btn');
+  const queueBox = document.getElementById('chat-queue');
+  let queueLen = 0;
+  const escQ = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const colorQ = c => (/^#[0-9a-f]{3,8}$/i.test(c || '') ? c : '');
+  function renderRequests({ queue = [], on = null }) {
+    if (queueBtn) {
+      document.getElementById('chat-queue-n').textContent = queue.length;
+      queueBtn.classList.toggle('hidden', !queue.length);
+      if (queue.length > queueLen) {
+        queueBtn.classList.remove('is-bump');
+        void queueBtn.offsetWidth;
+        queueBtn.classList.add('is-bump');
+      }
+      if (!queue.length) setQueueOpen(false);
+      queueLen = queue.length;
+      document.getElementById('chat-queue-list').innerHTML = queue.map(r =>
+        `<li><span class="q-song">${escQ(r.title)}</span><span class="q-meta">${r.artist ? `${escQ(r.artist)} · ` : ''}for <span class="q-who" style="color:${colorQ(r.color)}">@${escQ(r.handle || 'someone')}</span></span></li>`).join('');
+    }
+    const tag = document.getElementById('track-req');
+    if (tag) {
+      tag.classList.toggle('hidden', !on);
+      const who = document.getElementById('track-req-who');
+      who.textContent = on ? `@${on.handle || 'someone'}` : '';
+      who.style.color = on ? colorQ(on.color) : '';
+    }
+  }
+  // your own request just landed: show the list for a moment, that's the confirmation
+  let queueFlash = 0;
+  function flashQueue() {
+    if (!queueBtn) return;
+    setQueueOpen(true);
+    clearTimeout(queueFlash);
+    queueFlash = setTimeout(() => { if (!queueBox.matches(':hover')) setQueueOpen(false); }, 2600);
+  }
+  function setQueueOpen(open) {
+    clearTimeout(queueFlash);
+    if (!queueBtn) return;
+    queueBtn.setAttribute('aria-expanded', String(open));
+    queueBox.classList.toggle('hidden', !open);
+  }
+  if (queueBtn) {
+    queueBtn.addEventListener('click', e => { e.stopPropagation(); setQueueOpen(queueBox.classList.contains('hidden')); });
+    queueBtn.addEventListener('pointerdown', e => e.stopPropagation()); // the header drags the window
+    document.addEventListener('pointerdown', e => { if (!queueBox.contains(e.target) && e.target !== queueBtn) setQueueOpen(false); });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !queueBox.classList.contains('hidden')) setQueueOpen(false); });
   }
 
   function scheduleChatReconnect() {

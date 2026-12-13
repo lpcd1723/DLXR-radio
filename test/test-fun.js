@@ -162,7 +162,10 @@ const getJson = p => fetch(BASE + p).then(r => r.json());
   check('the wall keeps them', (await getJson('/api/fun/doodle')).length === 1000);
   b.say({ type: 'doodle_clear' });
   await wait(200);
-  check('anyone can wipe the whole wall', a.got('doodle_cleared').length === 1 && (await getJson('/api/fun/doodle')).length === 0);
+  check('a listener can\'t wipe the wall', a.got('doodle_cleared').length === 0 && (await getJson('/api/fun/doodle')).length === 1000);
+  admin.say({ type: 'doodle_clear' });
+  await wait(200);
+  check('an admin can', a.got('doodle_cleared').length === 1 && (await getJson('/api/fun/doodle')).length === 0);
 
   section('SONG SUGGESTIONS');
   const post = body => fetch(BASE + '/api/fun/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

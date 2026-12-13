@@ -139,6 +139,37 @@ function createChatServer(options) {
     }
   }
 
+  // ── request queue: what listeners asked for, until it plays (or 3h pass) ──
+  const requestQueue = [];
+  let requestOn = null; // the request playing right now
+  const reqKey = (artist, title) => `${artist || ''}|${title || ''}`.toLowerCase().replace(/\s+/g, ' ').trim();
+  const queuePayload = () => ({
+    type: 'requests',
+    queue: requestQueue.map(r => ({ title: r.title, artist: r.artist, handle: r.handle, color: r.color })),
+    on: requestOn && { title: requestOn.title, artist: requestOn.artist, handle: requestOn.handle, color: requestOn.color }
+  });
+  function sendQueue(to) {
+    if (to) to.send(JSON.stringify(queuePayload()));
+    else broadcast(queuePayload());
+  }
+  // when a queued song comes on: everyone's player says who asked for it
+  const requestTimer = setInterval(() => {
+    const np = global.latestNowPlaying;
+    const key = np ? reqKey(np.artist, np.title) : '';
+    let changed = false;
+    for (let i = requestQueue.length - 1; i >= 0; i--) {
+      if (Date.now() - requestQueue[i].at > 3 * 3600 * 1000) { requestQueue.splice(i, 1); changed = true; }
+    }
+    if (requestOn && requestOn.key !== key) { requestOn = null; changed = true; }
+    const i = key ? requestQueue.findIndex(r => r.key === key) : -1;
+    if (i >= 0) {
+      requestOn = requestQueue.splice(i, 1)[0];
+      changed = true;
+    }
+    if (changed) sendQueue();
+  }, 5000);
+  requestTimer.unref?.();
+
   async function submitTrackRequest(ws, trackItem) {
     const sessionId = ws.sessionId || ws.userHandle || 'anon';
     const cooldownCheck = checkSessionRequestLimit(sessionId, ws.isDJ);
@@ -204,19 +235,20 @@ function createChatServer(options) {
 
       recordSessionRequest(sessionId);
 
-      const announceMsg = {
-        id: `bot_${Date.now()}`,
-        user: 'CHATGBB',
-        userColor: '#00cc55',
-        text: `Request queued: ${trackName}`,
-        timestamp: new Date().toISOString()
-      };
-      chatHistory.push(announceMsg);
-      if (chatHistory.length > MAX_HISTORY) chatHistory.shift();
-      broadcast({
-        type: 'message',
-        message: announceMsg
+      // no public chat line (it flooded the chat): the request joins the QUEUE everyone can
+      // open from the chat header, and only the requester gets a line here
+      requestQueue.push({
+        key: reqKey(trackItem.song?.artist, trackItem.song?.title),
+        title: trackItem.song?.title || 'Unknown',
+        artist: trackItem.song?.artist || '',
+        handle: ws.userHandle || '',
+        color: ws.userColor || '',
+        at: Date.now()
       });
+      if (requestQueue.length > 50) requestQueue.shift();
+      sendQueue();
+      // no chat line: the QUEUE chip is the confirmation (it opens for a moment for the requester)
+      ws.send(JSON.stringify({ type: 'request_ok', title: trackItem.song?.title || '', artist: trackItem.song?.artist || '' }));
       ws.pendingRequests = null;
     } catch (err) {
       ws.send(JSON.stringify({
@@ -344,6 +376,7 @@ function createChatServer(options) {
       online: wss.clients.size,
       history: chatHistory
     }));
+    sendQueue(ws);
 
     // Notify everyone of the updated online count
     broadcastPresence();
@@ -845,6 +878,7 @@ function createChatServer(options) {
 
   wss.on('close', () => {
     clearInterval(pingInterval);
+    clearInterval(requestTimer);
   });
 
   // HTTP Upgrade handler for WebSocket path /ws/chat
