@@ -8,6 +8,7 @@ const fs = require('fs');
 const { registerStreamRoutes } = require('./src/routes/stream');
 const { createChatServer } = require('./src/chat/chat-server');
 const { createFun } = require('./src/fun/fun-server');
+const { createAdminAuth } = require('./src/admin-auth');
 
 // Optional modular microservices (can be gitignored / toggled independently)
 let registerAdminRoutes = null;
@@ -89,6 +90,9 @@ app.use((req, res, next) => {
 // Body parser for JSON requests
 app.use(express.json());
 
+// Admin logins: log in once with the DJ_KEY, the device is remembered for 90 days
+const adminAuth = createAdminAuth({ DJ_KEY: DJ_PASSKEY });
+
 // Ensure persistent data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   try {
@@ -114,7 +118,8 @@ const chatService = createChatServer({
   AZURACAST_HOST,
   STATION_SHORTCODE,
   AZURACAST_API_KEY,
-  isAdminKey
+  isAdminKey,
+  adminWho: req => adminAuth.loggedIn(req.headers.cookie)
 });
 
 // Initialize Audio Streaming & Metadata Caching Proxy Routes
@@ -181,6 +186,7 @@ app.get('/health', (req, res) => {
 // Key comes from the x-admin-key header, or the HttpOnly cookie set at login
 // (so <audio>/<img> requests never need the key in a URL).
 function checkAdminAuth(req, res, next) {
+  if (adminAuth.loggedIn(req.headers.cookie)) return next();
   const cookie = /(?:^|;\s*)dlxr_admin=([^;]+)/.exec(req.headers.cookie || '');
   const key = req.headers['x-admin-key'] || (cookie && decodeURIComponent(cookie[1])) || req.body?.key;
   if (isAdminKey(key, clientIp(req))) {
@@ -189,10 +195,13 @@ function checkAdminAuth(req, res, next) {
   return res.status(401).json({ error: 'Unauthorized: invalid admin key' });
 }
 
+adminAuth.routes(app);
+
 // Register Admin Microservice (if present)
 if (typeof registerAdminRoutes === 'function') {
   registerAdminRoutes(app, {
     checkAdminAuth,
+    adminAuth,
     isAdminKey,
     clientIp,
     STATION_SHORTCODE,

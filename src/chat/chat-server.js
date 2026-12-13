@@ -41,7 +41,8 @@ function createChatServer(options) {
     AZURACAST_HOST,
     STATION_SHORTCODE,
     AZURACAST_API_KEY,
-    isAdminKey
+    isAdminKey,
+    adminWho = () => null
   } = options;
 
   // ws defaults to 100MB frames; chat messages are well under 1KB.
@@ -84,8 +85,7 @@ function createChatServer(options) {
         list.push({
           handle: client.userHandle,
           color: client.userColor || '#00cc55',
-          isDJ: client.isDJ || false,
-          badge: client.isDJ ? (client.badge || 'ADMIN') : null
+          isDJ: client.isDJ || false
         });
       }
     }
@@ -355,8 +355,7 @@ function createChatServer(options) {
 
   wss.on('connection', (ws, req) => {
     ws.isAlive = true;
-    ws.isDJ = false;
-    ws.badge = null;
+    ws.isDJ = !!adminWho(req); // logged in as admin on this device, no /auth needed
     ws.pendingRequests = null;
     ws.on('pong', heartbeat);
 
@@ -377,6 +376,7 @@ function createChatServer(options) {
       history: chatHistory
     }));
     sendQueue(ws);
+    if (ws.isDJ) ws.send(JSON.stringify({ type: 'auth_success', isDJ: true, quiet: true }));
 
     // Notify everyone of the updated online count
     broadcastPresence();
@@ -395,19 +395,14 @@ function createChatServer(options) {
           const key = String(data.key || '').trim();
           if (isAdminKey(key, ws.clientIp)) {
             ws.isDJ = true;
-            if (!ws.badge) ws.badge = 'ADMIN';
-            ws.send(JSON.stringify({
-              type: 'auth_success',
-              isDJ: true,
-              badge: ws.badge
-            }));
+            ws.send(JSON.stringify({ type: 'auth_success', isDJ: true }));
             ws.send(JSON.stringify({
               type: 'message',
               message: {
                 id: `bot_${Date.now()}`,
                 user: 'CHATGBB',
                 userColor: '#00cc55',
-                text: `Verified as admin. Badge: [${ws.badge}]. /title <name> changes it.`,
+                text: 'Verified as admin. /help lists admin commands.',
                 timestamp: new Date().toISOString()
               }
             }));
@@ -520,19 +515,14 @@ function createChatServer(options) {
             if (cmd === 'auth' || cmd === 'dj' || cmd === 'login' || cmd === 'pass' || cmd === 'ath' || cmd === 'aut') {
               if (isAdminKey(args, ws.clientIp)) {
                 ws.isDJ = true;
-                if (!ws.badge) ws.badge = 'ADMIN';
-                ws.send(JSON.stringify({
-                  type: 'auth_success',
-                  isDJ: true,
-                  badge: ws.badge
-                }));
+                ws.send(JSON.stringify({ type: 'auth_success', isDJ: true }));
                 ws.send(JSON.stringify({
                   type: 'message',
                   message: {
                     id: `bot_${Date.now()}`,
                     user: 'CHATGBB',
                     userColor: '#00cc55',
-                    text: `Verified as admin. Badge: [${ws.badge}]. /title <name> changes it.`,
+                    text: 'Verified as admin. /help lists admin commands.',
                     timestamp: new Date().toISOString()
                   }
                 }));
@@ -543,48 +533,6 @@ function createChatServer(options) {
                   message: 'Authentication failed: invalid passkey.'
                 }));
               }
-              return;
-            }
-
-            // Custom badge title command: /title <name> or /badge <name>
-            if (cmd === 'title' || cmd === 'badge' || cmd === 'role') {
-              if (!ws.isDJ) {
-                ws.send(JSON.stringify({
-                  type: 'error',
-                  message: 'Admin access required. Authenticate first with /auth <passkey>.'
-                }));
-                return;
-              }
-
-              if (!args) {
-                ws.send(JSON.stringify({
-                  type: 'message',
-                  message: {
-                    id: `bot_${Date.now()}`,
-                    user: 'CHATGBB',
-                    userColor: '#00cc55',
-                    text: `Active badge: [${ws.badge || 'ADMIN'}]. Type /title <name> to change it (e.g. /title TOP DAWG, /title HOST).`,
-                    timestamp: new Date().toISOString()
-                  }
-                }));
-                return;
-              }
-
-              let cleanTitle = args.trim().replace(/[^a-zA-Z0-9_\-\. ]/g, '').slice(0, 14).toUpperCase();
-              if (!cleanTitle) cleanTitle = 'ADMIN';
-              ws.badge = cleanTitle;
-
-              ws.send(JSON.stringify({
-                type: 'message',
-                message: {
-                  id: `bot_${Date.now()}`,
-                  user: 'CHATGBB',
-                  userColor: '#00cc55',
-                  text: `Badge is now [${ws.badge}]`,
-                  timestamp: new Date().toISOString()
-                }
-              }));
-              broadcastPresence();
               return;
             }
 
@@ -798,7 +746,7 @@ function createChatServer(options) {
             if (cmd === 'help' || cmd === 'adminhelp' || cmd === 'ahelp') {
               let helpText = 'Commands:\n/request <song>  request a track\n/np  what is playing\n/listeners  who is tuned in\n/clear  clear your chat window\n/help  this list';
               if (ws.isDJ) {
-                helpText += '\n\nAdmin:\n/title <name>  change your badge\n/clearall  wipe chat for everyone\n/mute <user> [mins]  mute someone\n/unmute <user>  unmute them';
+                helpText += '\n\nAdmin:\n/clearall  wipe chat for everyone\n/mute <user> [mins]  mute someone\n/unmute <user>  unmute them';
               }
               ws.send(JSON.stringify({
                 type: 'message',
@@ -838,7 +786,6 @@ function createChatServer(options) {
             user: userHandle,
             userColor: userColor,
             isDJ: ws.isDJ || false,
-            badge: ws.isDJ ? (ws.badge || 'ADMIN') : null,
             text: sanitizeMessage(rawText),
             timestamp: new Date().toISOString()
           };

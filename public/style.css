@@ -932,22 +932,7 @@ html[data-skin="LIGHT"] .chat-handle-notice {
   padding-left: 6px;
 }
 
-.chat-dj-badge {
-  font-size: 9px;
-  font-weight: 700;
-  color: #e5a93b;
-  background: transparent;
-  padding: 0;
-  margin-right: 3px;
-  letter-spacing: 0.04em;
-  opacity: 0.9;
-  flex-shrink: 0;
-  text-transform: uppercase;
-}
 
-html[data-skin="LIGHT"] .chat-dj-badge {
-  color: #9e6400;
-}
 
 .chat-msg-time {
   display: none;

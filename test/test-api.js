@@ -90,6 +90,11 @@ function check(name, ok, detail = '') {
     check(`GET ${ep} returns 200 array`, r.status === 200 && Array.isArray(j));
   }
 
+  console.log('\nADMIN LOGIN (remembered device)');
+  const st = (p, h = {}) => fetch(BASE + p, { headers: h }).then(r => r.status);
+  check('not logged in: /api/admin/me says no', (await st('/api/admin/me')) === 401);
+  check('a made-up login cookie is refused', (await st('/api/admin/me', { cookie: `dlxr_admin_s=${Date.now() + 1e9}.forged` })) === 401);
+
   console.log(`\n${failed ? `${failed} FAILED` : 'all passed'}`);
   fs.rmSync(process.env.DATA_DIR, { recursive: true, force: true });
   process.exit(failed ? 1 : 0);

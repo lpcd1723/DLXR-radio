@@ -53,18 +53,13 @@ setTimeout(async () => {
 
   await new Promise((r) => setTimeout(r, 400));
 
-  // Client 1 sets a custom title
-  ws1.send(JSON.stringify({ type: 'message', text: '/title TOP DAWG' }));
-
-  await new Promise((r) => setTimeout(r, 400));
-
   // Client 1 sends a mistyped command to ensure it is never broadcast to Client 2
   ws1.send(JSON.stringify({ type: 'message', text: '/aut typo_password_123' }));
 
   await new Promise((r) => setTimeout(r, 400));
 
-  // Client 1 sends a message with custom badge
-  ws1.send(JSON.stringify({ type: 'message', text: 'Top dawg announcement: lock in!' }));
+  // Client 1 (admin) sends a message: marked isDJ, but no badge shown
+  ws1.send(JSON.stringify({ type: 'message', text: 'Admin announcement: lock in!' }));
 
   await new Promise((r) => setTimeout(r, 400));
 
@@ -106,7 +101,7 @@ setTimeout(async () => {
   const msg2 = ws2Received.find(m => m.type === 'message' && m.message?.text === 'Track ID is unreal 🔥');
   const msgNp = ws1Received.find(m => m.type === 'message' && m.message?.user === 'CHATGBB');
   const djAuthSuccess = ws1Received.find(m => m.type === 'auth_success');
-  const djMsg = ws2Received.find(m => m.type === 'message' && m.message?.text === 'Top dawg announcement: lock in!' && m.message?.isDJ === true && m.message?.badge === 'TOP DAWG');
+  const djMsg = ws2Received.find(m => m.type === 'message' && m.message?.text === 'Admin announcement: lock in!' && m.message?.isDJ === true && !m.message?.badge);
   const adminHelp = ws1Received.find(m => m.type === 'message' && m.message?.text && m.message.text.includes('Admin:'));
   const muteConfirm = ws1Received.find(m => m.type === 'message' && m.message?.text && m.message.text.includes('Muted @listener_99'));
   const muteBlocked = ws2Received.find(m => m.type === 'error' && m.message && m.message.includes('currently muted'));
@@ -118,7 +113,7 @@ setTimeout(async () => {
   const leakedCommand = ws2Received.find(m => m.message?.text && m.message.text.includes('typo_password_123'));
 
   if (msg1 && msg2 && msgNp && djAuthSuccess && djMsg && adminHelp && muteConfirm && muteBlocked && chatCleared && handleRequired && !noHandleLeaked && !leakedCommand) {
-    console.log('✅ Chat WebSocket test PASSED (including Admin auth, custom badge /title, /mute, /clearall, and safe command suppression)!');
+    console.log('✅ Chat WebSocket test PASSED (including Admin auth, no badge, /mute, /clearall, and safe command suppression)!');
     process.exit(0);
   } else {
     console.error('❌ Chat WebSocket test FAILED:', { 
