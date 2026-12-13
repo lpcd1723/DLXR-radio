@@ -831,12 +831,6 @@
     b.addEventListener('click', () => skip(b));
     b.addEventListener('animationend', e => { if (e.target.classList.contains('side-skip-ico')) b.classList.remove('is-fwd', 'is-back'); });
   });
-  // J / L skip like most video players, while a show is on and you're not typing
-  document.addEventListener('keydown', e => {
-    if (!sideQueue.length || e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || e.target.isContentEditable) return;
-    const b = { j: '-10', l: '30' }[e.key.toLowerCase()];
-    if (b) { e.preventDefault(); skip(document.querySelector(`.side-skip[data-skip="${b}"]`)); }
-  });
   scrub.addEventListener('keydown', e => {
     const step = { ArrowRight: 15, ArrowLeft: -15 }[e.key];
     if (step) { e.preventDefault(); seekShow(showPos() + step); }
