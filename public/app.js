@@ -30,6 +30,7 @@
   let presetIndex = 0;
   let presetCycleTimer = null;
   let nowPlayingTimer = null;
+  let typedDjKey = null; // a key typed into chat with /auth, until the server says yes or no
   let currentSongId = '';
   let currentPlaybackId = '';
   let streamStartTime = null;
@@ -1571,12 +1572,6 @@
     }
 
     row.appendChild(timeSpan);
-    if (msg.isDJ) {
-      const djBadge = document.createElement('span');
-      djBadge.className = 'chat-dj-badge';
-      djBadge.textContent = `[${msg.badge || 'ADMIN'}]`;
-      row.appendChild(djBadge);
-    }
     row.appendChild(userSpan);
     row.appendChild(textSpan);
     chatMessages.appendChild(row);
@@ -1650,16 +1645,6 @@
         }));
       }
 
-      // Re-auth a DJ session (the key never travels in a URL: it ends up in logs)
-      try {
-        const savedDjKey = sessionStorage.getItem('dlxr_dj_key');
-        if (savedDjKey) {
-          chatSocket.send(JSON.stringify({
-            type: 'auth_dj',
-            key: savedDjKey
-          }));
-        }
-      } catch (e) {}
     };
 
     chatSocket.onmessage = (event) => {
@@ -1726,6 +1711,9 @@
           }
         } else if (data.type === 'auth_success') {
           try { sessionStorage.setItem('dlxr_dj_verified', '1'); } catch (e) {}
+          // Logged in with the key in chat: remember this device, so it's admin without /auth next time
+          if (typedDjKey) fetch('/api/admin/auth', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: typedDjKey }) }).catch(() => {});
+          typedDjKey = null;
         } else if (data.type === 'requests') {
           renderRequests(data);
         } else if (data.type === 'request_ok') {
@@ -1912,9 +1900,7 @@
         const parts = text.slice(1).trim().split(/\s+/);
         const cmd = parts[0].toLowerCase();
         const args = parts.slice(1).join(' ');
-        if ((cmd === 'auth' || cmd === 'dj' || cmd === 'login' || cmd === 'pass') && args) {
-          try { sessionStorage.setItem('dlxr_dj_key', args); } catch (e) {}
-        }
+        if ((cmd === 'auth' || cmd === 'dj' || cmd === 'login' || cmd === 'pass') && args) typedDjKey = args;
       }
 
       if (!chatSocket || chatSocket.readyState !== WebSocket.OPEN) {
