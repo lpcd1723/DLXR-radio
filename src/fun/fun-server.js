@@ -3,7 +3,7 @@
 //   notes.json         the notes wall, newest first
 //   doodle.json        every stroke on the wall (one 6000×4000 board you scroll around)
 //   suggestions.jsonl  songs people want added to the rotation (private: only the station reads it)
-//   films.json         [{ title, by, src, year }], filled in by hand
+//   films.json         [{ title, by, src, year, poster, length }], kept from the admin FILMS tab
 // Live bits (hearts floating, strokes, new notes) ride the chat socket.
 // Heart counts are for admins only; listeners just see hearts float.
 const fs = require('fs');
@@ -264,6 +264,7 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
           name: item.name,
           date: item.date || null,
           length: item.length || 0,
+          cover: item.cover || '',
           tracks: [{ src: `/api/fun/play/file/${item.id}`, length: item.length || 0 }]
         };
       }
@@ -278,6 +279,7 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
           name: item.name,
           date: item.date || null,
           length: rows.reduce((a, r) => a + (r.media.length || 0), 0),
+          cover: item.cover || '',
           tracks: rows.map(r => ({ id: r.media.id, length: r.media.length }))
         };
       }
@@ -407,6 +409,15 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
       saveArchiveItems();
       return entry;
     },
+    // a show's square cover (a /media/covers/... path); returns the old one so it can be thrown away
+    setArchiveCover(id, cover) {
+      const item = archiveItems.find(x => x.id === id);
+      if (!item) return null;
+      const old = item.cover || '';
+      item.cover = clean(cover, 300);
+      saveArchiveItems();
+      return old;
+    },
     deleteArchiveItem(id) {
       const i = archiveItems.findIndex(x => x.id === id);
       if (i < 0) return false;
@@ -432,7 +443,10 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
         title: clean(f.title, 120),
         by: clean(f.by, 80),
         year: clean(f.year, 10),
-        src: clean(f.src, 300)
+        src: clean(f.src, 300),
+        poster: clean(f.poster, 300),
+        yt: /^[\w-]{11}$/.test(f.yt || '') ? f.yt : '',
+        length: Math.max(0, Math.round(Number(f.length) || 0))
       })).filter(f => f.title && f.src);
       fs.writeFileSync(file('films.json'), JSON.stringify(cleaned, null, 2));
       return cleaned;
