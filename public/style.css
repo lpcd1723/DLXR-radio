@@ -1629,10 +1629,11 @@ html[data-skin="LIGHT"] .chat-handle-notice {
 .fun-rooms button:focus-visible { outline: none; }
 
 .fun-room { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
+.fun-room[data-room="history"],
 .fun-room[data-room="suggest"],
 .fun-room[data-room="loved"] { width: 100%; max-width: 680px; }
 /* the list part of a room scrolls; whatever sits around it stays put */
-.note-list, .archive-list, .film-list, .loved-list, .suggest-mine { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.note-list, .archive-list, .film-list, .loved-list, .history-list, .suggest-mine { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .suggest-form { flex-shrink: 0; }
 .fun-room[data-room="crates"] { flex: 1; min-height: 0; width: 100%; max-width: 900px; margin: 0 auto; }
 .fun-empty { font-size: 12px; color: var(--ink-45); list-style: none; }
@@ -1995,6 +1996,17 @@ body.video-on #nav-video::after { content: ' \25CF'; opacity: 1; color: var(--te
 .loved-list li:not(.fun-empty) { display: flex; align-items: center; gap: 12px; font-size: 13px; counter-increment: loved; }
 .loved-list li:not(.fun-empty)::before { content: counter(loved); width: 18px; font-size: 11px; font-weight: 700; color: var(--ink-45); }
 .loved-song { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* HISTORY */
+.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.history-list li:not(.fun-empty) { display: flex; align-items: center; gap: 12px; }
+.history-list img, .history-noart { flex-shrink: 0; width: 40px; height: 40px; object-fit: cover; outline: 1px solid var(--ink-18); }
+.history-noart { background: var(--ink-04); }
+.history-song { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.history-title { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-song .win-fact { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-time { flex-shrink: 0; font-size: 11px; color: var(--ink-60); font-variant-numeric: tabular-nums; }
+.history-time.is-now { color: var(--text); font-weight: 800; letter-spacing: 0.1em; }
 
 /* short window: drop the extras before anything gets squashed */
 @container fun (max-height: 360px) {

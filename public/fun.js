@@ -1,4 +1,4 @@
-// fun.js: the FUN window (doodle wall, notes, crates, games, archive, films, suggest, loved)
+// fun.js: the FUN window (doodle wall, notes, crates, games, archive, suggest, loved, history)
 // and the heart on the player. Talks to the radio through window.DLXR (app.js).
 (() => {
   const R = window.DLXR;
@@ -976,6 +976,22 @@
       status($('suggest-status'), 'could not send it. try again in a bit.');
     }
   });
+
+  // ── HISTORY: the last hour on air, newest first ──
+  const hhmm = t => new Date(t * 1000).toLocaleTimeString('en-IE', { hour: '2-digit', minute: '2-digit' });
+  loaders.history = () => getJson('/api/fun/history').then(list => {
+    const ol = $('history-list');
+    if (!list.length) { ol.innerHTML = '<li class="fun-empty">nothing in the last hour.</li>'; return; }
+    const now = Date.now() / 1000;
+    ol.replaceChildren(...list.map(s => {
+      const li = document.createElement('li');
+      const onNow = s.len && s.t + s.len > now;
+      li.innerHTML = (s.art ? `<img src="${esc(s.art)}" alt="" loading="lazy">` : '<span class="history-noart"></span>')
+        + `<span class="history-song"><span class="history-title">${esc(s.title)}</span><span class="win-fact">${esc(s.artist)}</span></span>`
+        + `<span class="history-time${onNow ? ' is-now' : ''}">${onNow ? 'NOW' : hhmm(s.t)}</span>`;
+      return li;
+    }));
+  }).catch(() => { $('history-list').innerHTML = '<li class="fun-empty">history is not answering. try again.</li>'; });
 
   // ── LOVED: this week's most-hearted songs, ranked (counts stay private) ──
   loaders.loved = () => getJson('/api/fun/loved').then(list => {
