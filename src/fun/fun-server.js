@@ -328,6 +328,25 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
     req.on('close', () => up.destroy());
   });
 
+  // ── history: the last hour on air, from AzuraCast's own log (cached a minute) ──
+  let historyCache = null, historyAt = 0;
+  app.get('/api/fun/history', async (req, res) => {
+    if (historyCache && Date.now() - historyAt < 60000) return res.json(historyCache);
+    try {
+      const end = new Date(), start = new Date(end - 3600 * 1000);
+      const rows = await az(`/api/station/${STATION_SHORTCODE}/history?start=${start.toISOString()}&end=${end.toISOString()}`, { key: true });
+      historyCache = (Array.isArray(rows) ? rows : []).filter(r => r.song && r.is_visible !== false).map(r => ({
+        t: r.played_at,
+        len: r.duration || 0,
+        title: r.song.title || r.song.text || '',
+        artist: r.song.artist || '',
+        art: artPath(r.song.art)
+      }));
+      historyAt = Date.now();
+      res.json(historyCache);
+    } catch (e) { res.status(502).json({ error: 'history unavailable' }); }
+  });
+
   // ── films: a hand-kept list ───────────────────────────────────────────
   app.get('/api/fun/films', (req, res) => res.json(readJson('films.json', [])));
 
