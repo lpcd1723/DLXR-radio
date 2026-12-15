@@ -428,6 +428,15 @@ function createFun({ app, httpsAgent, AZURACAST_HOST, STATION_SHORTCODE, AZURACA
       saveArchiveItems();
       return entry;
     },
+    // rename a show / change its air date
+    updateArchiveItem(id, { name, date } = {}) {
+      const item = archiveItems.find(x => x.id === id);
+      if (!item) return null;
+      if (name !== undefined) item.name = clean(name, 100) || item.name;
+      if (date !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(date)) item.date = date;
+      saveArchiveItems();
+      return item;
+    },
     // a show's square cover (a /media/covers/... path); returns the old one so it can be thrown away
     setArchiveCover(id, cover) {
       const item = archiveItems.find(x => x.id === id);
