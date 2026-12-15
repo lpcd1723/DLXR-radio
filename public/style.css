@@ -1629,7 +1629,6 @@ html[data-skin="LIGHT"] .chat-handle-notice {
 .fun-rooms button:focus-visible { outline: none; }
 
 .fun-room { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; }
-.fun-room[data-room="history"],
 .fun-room[data-room="suggest"],
 .fun-room[data-room="loved"] { width: 100%; max-width: 680px; }
 /* the list part of a room scrolls; whatever sits around it stays put */
@@ -1822,7 +1821,8 @@ body.wall-big #win-fun.m-page { z-index: 4000 !important; }
 .fun-soon-title { font-size: 13px; font-weight: 800; letter-spacing: 0.16em; }
 
 /* ARCHIVE + FILMS: a grid of big cards across the whole window */
-.fun-room[data-room="archive"] { width: 100%; }
+.fun-room[data-room="archive"],
+.fun-room[data-room="history"] { width: 100%; }
 .archive-list,
 .film-list {
   display: grid;
@@ -1999,7 +1999,8 @@ body.video-on #nav-video::after { content: ' \25CF'; opacity: 1; color: var(--te
 
 /* HISTORY */
 .history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.history-list li:not(.fun-empty) { display: flex; align-items: center; gap: 12px; }
+.history-list li:not(.fun-empty) { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--ink-18); }
+.history-list li:last-child { border-bottom: none; }
 .history-list img, .history-noart { flex-shrink: 0; width: 40px; height: 40px; object-fit: cover; outline: 1px solid var(--ink-18); }
 .history-noart { background: var(--ink-04); }
 .history-song { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
