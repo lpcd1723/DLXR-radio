@@ -1829,7 +1829,7 @@ body.wall-big #win-fun.m-page { z-index: 4000 !important; }
   grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
   align-content: start;
   gap: 14px;
-  padding: 2px; /* room for the focus outline */
+  padding: 2px 16px 2px 2px; /* room for the focus outline, and for a floating scrollbar on the right */
 }
 .archive-list { grid-template-columns: repeat(auto-fill, minmax(min(185px, 100%), 1fr)); }
 /* phones: two sleeves side by side, not one huge one */
@@ -1998,7 +1998,8 @@ body.video-on #nav-video::after { content: ' \25CF'; opacity: 1; color: var(--te
 .loved-song { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* HISTORY */
-.history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+/* room on the right: Mac scrollbars float over the content and would sit on the times */
+.history-list { list-style: none; margin: 0; padding: 0 16px 0 0; display: flex; flex-direction: column; gap: 10px; }
 .history-list li:not(.fun-empty) { display: flex; align-items: center; gap: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--ink-18); }
 .history-list li:last-child { border-bottom: none; }
 .history-list img, .history-noart { flex-shrink: 0; width: 40px; height: 40px; object-fit: cover; outline: 1px solid var(--ink-18); }
