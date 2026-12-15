@@ -70,6 +70,8 @@
   const overlayShows = document.getElementById('overlay-shows');
 
   const winVideo = document.getElementById('win-video');
+  // WATCH (the nav's old VIDEO slot): the live show when one is on air, the films under it
+  if (winVideo && !winVideo.style.height) { winVideo.style.width = 'clamp(520px, 58vw, 1000px)'; winVideo.style.height = 'min(78vh, 760px)'; }
   const winChat = document.getElementById('win-chat');
   const winBug = document.getElementById('win-bug');
   const winFun = document.getElementById('win-fun');
@@ -686,6 +688,7 @@
   const idleVideoLabel = videoLabel ? videoLabel.textContent : '';
   function setBlocked(id) {
     blockedShow = id;
+    document.body.classList.toggle('video-blocked', !!id);
     if (videoLabel) videoLabel.textContent = id ? (isMobile ? 'TAP TO WATCH THE SHOW' : 'CLICK TO WATCH THE SHOW') : idleVideoLabel;
   }
   function retryBlocked() {
@@ -794,6 +797,7 @@
       videoActive = true;
       videoEl.classList.add('on');
       document.body.classList.add('video-on');
+      bridgeEmit('show_video_on');
       if (!venueMode) showVideoWindow();
       fitVideoScreen();
       vlog('video_on', { pos: +pos.toFixed(2), delay: +((show.startAt / 1000) - show.playedAt).toFixed(2), playedAt: show.playedAt });
@@ -1085,6 +1089,7 @@
     if (!win) return;
     const navBtn = document.getElementById(`nav-${name}`);
     win.classList.remove('hidden');
+    bridgeEmit('win_open', name);
     win.fitRatio?.();
     win.fitScreen?.();
     bringToFront(win);
@@ -1380,7 +1385,7 @@
     });
   }
 
-  setupFloatingWindow(winVideo, 'dlxr_video_win_size', 320, 0, '.video-screen');
+  setupFloatingWindow(winVideo, 'dlxr_watch_size', 380, 420, null, true);
   setupFloatingWindow(winChat, 'dlxr_chat_win_size', 360, 230);
   setupFloatingWindow(winBug, 'dlxr_bug_win_size', 360, 300);
   setupFloatingWindow(winFun, 'dlxr_fun_size_v3', 380, 420, null, true);

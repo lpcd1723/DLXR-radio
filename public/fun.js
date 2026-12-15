@@ -68,7 +68,13 @@
   });
   R.on('auth_success', () => { showAdminBits(); askHeartCount(); });
   R.on('fun_refused', d => { if (room === 'notes') status($('note-status'), d.message); });
-  R.on('win_close', name => { if (name === 'fun') { stopFilm(); setBigWall(false); } });
+  // the films live in the WATCH window (the nav's video slot)
+  R.on('win_close', name => {
+    if (name === 'fun') setBigWall(false);
+    if (name === 'video') stopFilm();
+  });
+  R.on('win_open', name => { if (name === 'video') loaders.films(); });
+  R.on('show_video_on', () => stopFilm());
 
   // ── HEARTS: drawn like the icons (boiling line), float up, then burst ────
   // Tap all you like; everyone sees every heart. Counts are admins-only.
@@ -757,8 +763,10 @@
     side.play().catch(() => {});
     R.duck(true);
     $('side-player').classList.remove('hidden');
+    document.body.classList.add('side-on');
     $('side-now').textContent = sideShow ? sideShow.name : '';
-    document.querySelectorAll('.archive-head').forEach(b => b.classList.toggle('is-playing', b.dataset.id === sideShow?.id));
+    $('side-cover').innerHTML = sideShow ? coverHtml(sideShow) : '';
+    document.querySelectorAll('.archive-head').forEach(b => { b.classList.toggle('is-playing', b.dataset.id === sideShow?.id); b.classList.remove('is-paused'); });
   }
   function stopSide() {
     side.pause();
@@ -767,7 +775,8 @@
     sideShow = null;
     R.duck(false);
     $('side-player').classList.add('hidden');
-    document.querySelectorAll('.archive-head.is-playing').forEach(b => b.classList.remove('is-playing'));
+    document.body.classList.toggle('side-on', !$('film-screen').classList.contains('hidden'));
+    document.querySelectorAll('.archive-head.is-playing').forEach(b => b.classList.remove('is-playing', 'is-paused'));
   }
   side.addEventListener('ended', () => playSide(sideIdx + 1));
   side.addEventListener('loadedmetadata', () => { if (seekTo) { side.currentTime = seekTo; seekTo = 0; } });
@@ -836,8 +845,21 @@
     if (step) { e.preventDefault(); seekShow(showPos() + step); }
   });
   $('side-stop').addEventListener('click', stopSide);
+  // pause keeps the radio muted (you paused the show, you did not ask for the radio)
+  $('side-toggle').addEventListener('click', () => { if (side.paused) side.play().catch(() => {}); else side.pause(); });
+  const drawToggle = () => {
+    $('side-player').classList.toggle('is-paused', side.paused);
+    $('side-toggle').setAttribute('aria-label', side.paused ? 'Play' : 'Pause');
+    document.querySelectorAll('.archive-head.is-playing').forEach(b => b.classList.toggle('is-paused', side.paused));
+  };
+  side.addEventListener('play', drawToggle);
+  side.addEventListener('pause', drawToggle);
 
   let archive = null;
+  // square cover: the show's own picture, or its first letter big when it has none
+  const coverHtml = show => `<span class="archive-cover">${show.cover
+    ? `<img src="${esc(show.cover)}" alt="" loading="lazy">`
+    : `<span class="archive-cover-letter">${esc((show.name || '?').trim().charAt(0).toUpperCase())}</span>`}</span>`;
   const fmtDate = d => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-IE', { day: 'numeric', month: 'short' }) : '');
   loaders.archive = () => {
     if (archive) return;
@@ -849,11 +871,14 @@
         const li = document.createElement('li');
         li.className = 'archive-show';
         const meta = [fmtDate(show.date), show.length ? mins(show.length) : ''].filter(Boolean).join(' · ');
-        li.innerHTML = `<button type="button" class="archive-head" data-id="${esc(String(show.id))}"><span class="archive-name">${esc(show.name)}</span>`
-          + `<span class="win-fact">${esc(meta)}</span></button>`;
+        li.innerHTML = `<button type="button" class="archive-head" data-id="${esc(String(show.id))}">${coverHtml(show)}`
+          + `<span class="archive-text"><span class="archive-name">${esc(show.name)}</span>`
+          + `<span class="win-fact">${esc(meta)}</span><span class="archive-play" aria-hidden="true"></span></span></button>`;
+        // tap a show to play it, tap it again to stop
         li.querySelector('.archive-head').addEventListener('click', () => {
+          if (sideShow && sideShow.id === String(show.id)) return stopSide();
           stopFilm();
-          sideShow = { id: String(show.id), name: show.name, length: show.length };
+          sideShow = { id: String(show.id), name: show.name, length: show.length, cover: show.cover };
           sideQueue = show.tracks;
           playSide(0);
         });
@@ -863,14 +888,42 @@
   };
 
   const film = $('film-video');
+  const filmScreen = $('film-screen');
+  // a YouTube film plays in an embed in the same screen; the radio is muted while it is open
   function stopFilm() {
     film.pause();
-    $('film-screen').classList.add('hidden');
+    filmScreen.querySelector('iframe')?.remove();
+    film.classList.remove('hidden');
+    filmScreen.classList.add('hidden');
+    document.querySelectorAll('.film-item.is-playing').forEach(b => b.classList.remove('is-playing'));
     R.duck(!!sideQueue.length);
+    document.body.classList.toggle('side-on', !!sideQueue.length);
   }
-  film.addEventListener('play', () => { if (sideQueue.length) stopSide(); R.duck(true); });
+  film.addEventListener('play', () => { if (sideQueue.length) stopSide(); R.duck(true); document.body.classList.add('side-on'); });
   film.addEventListener('pause', () => R.duck(!!sideQueue.length));
   film.addEventListener('ended', () => R.duck(!!sideQueue.length));
+  function playFilm(f, btn) {
+    stopFilm();
+    if (sideQueue.length) stopSide();
+    filmScreen.classList.remove('hidden');
+    btn.classList.add('is-playing');
+    if (f.yt) {
+      film.classList.add('hidden');
+      film.removeAttribute('src');
+      const ifr = document.createElement('iframe');
+      ifr.src = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(f.yt)}?autoplay=1&rel=0&playsinline=1`;
+      ifr.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+      ifr.allowFullscreen = true;
+      ifr.title = f.title;
+      filmScreen.appendChild(ifr);
+      R.duck(true);
+      document.body.classList.add('side-on');
+    } else {
+      film.src = f.src;
+      film.play().catch(() => {});
+    }
+    filmScreen.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
   let filmsLoaded = false;
   loaders.films = () => {
     if (filmsLoaded) return;
@@ -880,18 +933,20 @@
       if (!list.length) { ul.innerHTML = '<li class="fun-empty">no films yet.</li>'; return; }
       ul.replaceChildren(...list.map(f => {
         const li = document.createElement('li');
-        li.innerHTML = `<button type="button" class="film-item"><span class="film-title">${esc(f.title)}</span>`
-          + `<span class="win-fact">${esc([f.by, f.year].filter(Boolean).join(' · '))}</span></button>`;
+        // no poster: the video's own frame stands in
+        const still = f.poster ? `<img src="${esc(f.poster)}" alt="" loading="lazy">`
+          : f.yt ? '' : `<video muted playsinline preload="metadata" src="${esc(f.src)}#t=8"></video>`;
+        li.innerHTML = `<button type="button" class="film-item"><span class="film-poster">${still}</span>`
+          + `<span class="film-title">${esc(f.title)}</span>`
+          + `<span class="win-fact">${esc([f.by, f.year, f.length ? mins(f.length) : ''].filter(Boolean).join(' · '))}</span></button>`;
         li.firstChild.addEventListener('click', () => {
-          $('film-screen').classList.remove('hidden');
-          film.src = f.src;
-          film.play().catch(() => {});
+          if (li.firstChild.classList.contains('is-playing')) return stopFilm();
+          playFilm(f, li.firstChild);
         });
         return li;
       }));
     }).catch(() => {});
   };
-  leavers.films = () => stopFilm();
 
   // ── SUGGEST: goes to the station only; you see what you sent (this device) ─
   const sent = store.get('dlxr_suggested', []);

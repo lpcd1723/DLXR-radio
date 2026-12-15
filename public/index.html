@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/style.css?v=20261213e">
+  <link rel="stylesheet" href="/style.css?v=20261215a">
   
   <!-- Favicons and Touch Icons -->
   <link rel="icon" type="image/png" sizes="128x128" href="/assets/favicon-128x128.png?v=5">
@@ -81,7 +81,7 @@
       <button class="nav-btn" data-nav="ABOUT" id="nav-about">ABOUT</button>
       <button class="nav-btn" data-nav="SHOWS" id="nav-shows">SHOWS</button>
       <button class="nav-btn" data-nav="CHAT" id="nav-chat">CHAT<span class="nav-badge hidden" id="chat-badge">0</span></button>
-      <button class="nav-btn" data-nav="VIDEO" id="nav-video">VIDEO</button>
+      <button class="nav-btn" data-nav="VIDEO" id="nav-video">WATCH</button>
       <button class="nav-btn" data-nav="FUN" id="nav-fun">FUN</button>
     </nav>
 
@@ -154,12 +154,19 @@
   <div class="float-win win m-page hidden" id="win-video" data-page="video" style="top: 164px; left: clamp(20px, 10vw, 120px); width: clamp(420px, 44vw, 760px);">
     <div class="float-bar win-head">
       <span class="ico win-ico" data-draw="icon-video"></span>
-      <span class="win-title">VIDEO</span>
+      <span class="win-title">WATCH</span>
       <span class="win-spacer"></span>
       <button class="float-close win-close" id="close-win-video" type="button" aria-label="Close"><span class="ico ico-close" data-draw="close"></span></button>
     </div>
     <div class="float-body win-body">
+      <!-- WATCH: the live show on top while one is on air, the films under it -->
+      <div class="watch-live-label">LIVE NOW</div>
       <div class="video-screen"><span class="win-label">NOTHING IS LIVE RIGHT NOW</span></div>
+      <section class="watch-films">
+        <div class="watch-head">FILMS</div>
+        <div class="film-screen hidden" id="film-screen"><video id="film-video" playsinline controls></video></div>
+        <ul class="film-list" id="film-list"></ul>
+      </section>
     </div>
   </div>
 
@@ -257,7 +264,6 @@
         <button type="button" data-room="crates"><span class="ico fun-room-ico" data-draw="icon-crates"></span><span class="fun-room-name">CRATES</span></button>
         <button type="button" data-room="games"><span class="ico fun-room-ico" data-draw="icon-games"></span><span class="fun-room-name">GAMES</span></button>
         <button type="button" data-room="archive"><span class="ico fun-room-ico" data-draw="icon-archive"></span><span class="fun-room-name">ARCHIVE</span></button>
-        <button type="button" data-room="films"><span class="ico fun-room-ico" data-draw="icon-films"></span><span class="fun-room-name">FILMS</span></button>
         <button type="button" data-room="suggest"><span class="ico fun-room-ico" data-draw="icon-suggest"></span><span class="fun-room-name">SUGGEST</span></button>
         <button type="button" data-room="loved"><span class="ico fun-room-ico" data-draw="icon-loved"></span><span class="fun-room-name">LOVED</span></button>
       </nav>
@@ -328,19 +334,15 @@
       <section class="fun-room hidden" data-room="archive">
         <ul class="archive-list" id="archive-list"></ul>
         <div class="side-player hidden" id="side-player">
+          <span class="side-cover" id="side-cover" aria-hidden="true"></span>
           <span class="side-now" id="side-now"></span>
           <div class="side-scrub" id="side-scrub" role="slider" tabindex="0" aria-label="Position in the show" aria-valuemin="0" aria-valuenow="0"><div class="progress-track"><div class="progress-fill" id="side-fill" style="width:0%"></div></div></div>
           <span class="side-time" id="side-time"></span>
           <button class="side-skip" data-skip="-10" type="button" aria-label="Back 10 seconds" title="Back 10s"><span class="ico side-skip-ico" data-draw="skip-back"></span><span class="side-skip-n">10</span></button>
+          <button class="side-toggle" id="side-toggle" type="button" aria-label="Pause"><span class="side-toggle-ico"></span></button>
           <button class="side-skip" data-skip="30" type="button" aria-label="Forward 30 seconds" title="Forward 30s"><span class="ico side-skip-ico" data-draw="skip-fwd"></span><span class="side-skip-n">30</span></button>
-          <button class="fun-text-btn" id="side-stop" type="button">BACK TO RADIO</button>
+          <button class="side-stop" id="side-stop" type="button" title="Stop the show, the radio comes back"><span class="side-stop-ico"></span>STOP</button>
         </div>
-      </section>
-
-      <!-- FILMS: student films -->
-      <section class="fun-room hidden" data-room="films">
-        <div class="film-screen hidden" id="film-screen"><video id="film-video" playsinline controls></video></div>
-        <ul class="film-list" id="film-list"></ul>
       </section>
 
       <!-- SUGGEST: songs for the rotation -->
@@ -413,12 +415,12 @@
     <button type="button" data-tab="about">ABOUT</button>
     <button type="button" data-tab="shows">SHOWS</button>
     <button type="button" data-tab="chat">CHAT</button>
-    <button type="button" data-tab="video">VIDEO</button>
+    <button type="button" data-tab="video">WATCH</button>
     <button type="button" data-tab="fun">FUN</button>
   </nav>
 
-  <script src="/app.js?v=20261213e"></script>
+  <script src="/app.js?v=20261215a"></script>
   <script src="/hand-icons.js?v=20261208d"></script>
-  <script src="/fun.js?v=20261213e"></script>
+  <script src="/fun.js?v=20261215a"></script>
 </body>
 </html>
