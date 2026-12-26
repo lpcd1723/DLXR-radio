@@ -11,14 +11,12 @@
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/style.css?v=20261215d">
   <script>try { if (localStorage.getItem('dlxr_skin') === 'LIGHT') document.documentElement.setAttribute('data-skin', 'LIGHT'); } catch (e) {}</script>
+  <style>
+    /* three digits are 1.8em wide and 0.73em tall: fill the width, or the height on short screens */
+    main { height: 100%; display: grid; grid-template-rows: 100%; place-items: center; font-size: min(54vw, 130vh); font-weight: 800; line-height: 1; }
+  </style>
 </head>
 <body>
-  <!-- same look as the START RADIO screen -->
-  <main class="startup-overlay">
-    <div class="startup-box">
-      <div class="startup-logo">[404]</div>
-      <a class="startup-btn ticked" href="/" style="text-decoration: none">BACK TO RADIO</a>
-    </div>
-  </main>
+  <main>404</main>
 </body>
 </html>
