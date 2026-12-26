@@ -40,8 +40,8 @@ function check(name, ok, detail = '') {
   check('GET / returns HTML', home.status === 200 && /text\/html/.test(home.headers.get('content-type') || ''));
   check('GET / sets no-store cache header', /no-store/.test(home.headers.get('cache-control') || ''));
 
-  const spa = await fetch(BASE + '/nonexistent-spa-route');
-  check('SPA fallback returns index.html', spa.status === 200 && /text\/html/.test(spa.headers.get('content-type') || ''));
+  const missing = await fetch(BASE + '/nonexistent-route');
+  check('unknown page is an HTML 404', missing.status === 404 && /text\/html/.test(missing.headers.get('content-type') || ''));
 
   console.log('\nSECURITY & PATH TRAVERSAL');
   const travArt = await fetch(BASE + '/api/station/iadt_radio/art/..%2F..%2Fetc%2Fpasswd');

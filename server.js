@@ -247,9 +247,11 @@ if (typeof createCurationEngine === 'function') {
   });
 }
 
-// Fallback to index.html for SPA routing
+// Anything else is a real 404 (JSON for the API, a page for people)
 app.use((req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'index.html'));
+  res.status(404);
+  if (req.path.startsWith('/api/')) return res.json({ error: 'Not found' });
+  res.sendFile(path.join(__dirname, 'public', '404.html'));
 });
 
 server.listen(PORT, '0.0.0.0', () => {
