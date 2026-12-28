@@ -48,6 +48,12 @@ const getJson = p => fetch(BASE + p).then(r => r.json());
   await wait(300);
   check('admin can log in', admin.got('auth_success').length > 0);
 
+  section('404');
+  for (const [p, want] of [['/', 200], ['/nope', 404], ['/.env', 404], ['/api/nope', 404]]) {
+    const r = await fetch(BASE + p);
+    check(`${p} is ${want}`, r.status === want, `got ${r.status}`);
+  }
+
   section('SLUR FILTER');
   for (const w of ['n1gg@', 'f a g g o t', 'r3tard', 'n.i.g.g.e.r', 'yo heil hitler bro']) check(`blocks "${w}"`, hasSlur(w));
   for (const w of ['this song is fucking great', 'shit tune', 'snigger', 'Niger', 'knackered', 'hit 900k plays', 'ham sambo']) check(`allows "${w}"`, !hasSlur(w));
@@ -175,7 +181,7 @@ const getJson = p => fetch(BASE + p).then(r => r.json());
   const saved = fs.readFileSync(path.join(process.env.DATA_DIR, 'fun', 'suggestions.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
   check('links that aren\'t http(s) are dropped', saved[0].link === '');
   const list = await fetch(BASE + '/api/fun/suggest');
-  check('nobody can read other people\'s suggestions', !/json/.test(list.headers.get('content-type') || ''));
+  check('nobody can read other people\'s suggestions', list.status === 404);
 
   section('LOVED + ARCHIVE');
   const loved = await getJson('/api/fun/loved');
